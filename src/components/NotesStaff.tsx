@@ -2,16 +2,27 @@ import { signatureSteps } from '../model/music/key';
 import type { BeatNotes, StaffNote } from '../model/music/noteTrack';
 import styles from './PlayView.module.css';
 
-/** Staff geometry in stage pixels: line gap and the y of the bottom line (E4). */
-export const STAFF_GAP = 10;
-export const STAFF_BOTTOM = 248;
+/**
+ * Staff geometry in stage pixels. Everything scales with the line gap; STAFF_BOTTOM is the
+ * y of the bottom line (E4) and must match the stage layout in PlayView.module.css.
+ */
+export const STAFF_GAP = 13;
+export const STAFF_BOTTOM = 282;
 const STAFF_TOP = STAFF_BOTTOM - 4 * STAFF_GAP;
 const STEP = STAFF_GAP / 2;
 const E4 = 30;
 const B4 = 34;
-const RX = 6;
-const RY = 4.3;
+const RX = 0.6 * STAFF_GAP;
+const RY = 0.43 * STAFF_GAP;
 const STEM = 3.5 * STAFF_GAP;
+const LEDGER_EXTRA = 0.35 * STAFF_GAP;
+const CLEF_SIZE = 6 * STAFF_GAP;
+/** Accidentals are drawn a bit larger than engraving standard, for reading at a distance. */
+const ACCIDENTAL_SIZE = 2.1 * STAFF_GAP;
+const ACCIDENTAL_WIDTH = 0.9 * STAFF_GAP;
+/** Baseline offset that centers ♯/♭/♮ on their staff position. */
+const ACCIDENTAL_DY = 0.3 * ACCIDENTAL_SIZE;
+const KEY_NAME_DY = 2 * STAFF_GAP + 4;
 /** Notes are drawn slightly right of the beat so they start where the syllable starts. */
 const OFFSET = RX + 1;
 
@@ -19,7 +30,7 @@ const y = (step: number) => STAFF_BOTTOM - (step - E4) * STEP;
 
 const SIGNS: Record<number, string> = { [-2]: '𝄫', [-1]: '♭', 0: '♮', 1: '♯', 2: '𝄪' };
 
-const SIGNATURE_SPACING = 8;
+const SIGNATURE_SPACING = 0.8 * STAFF_GAP;
 
 /** Key signature symbols starting at x (naturals cancel `cancel` when changing to C/Am). */
 function Signature({ x, fifths, cancel = 0 }: { x: number; fifths: number; cancel?: number }) {
@@ -33,7 +44,8 @@ function Signature({ x, fifths, cancel = 0 }: { x: number; fifths: number; cance
           key={`${step}-${i}`}
           className={styles.signature}
           x={x + i * SIGNATURE_SPACING}
-          y={y(step) + 5}
+          y={y(step) + ACCIDENTAL_DY}
+          fontSize={ACCIDENTAL_SIZE}
         >
           {glyph}
         </text>
@@ -58,7 +70,8 @@ export function StaffLines() {
 
 /** Clef, current key signature and key name at the left edge, drawn over the scrolling notes. */
 export function StaffHeader({ fifths, name }: { fifths: number; name: string }) {
-  const width = 44 + signatureWidth(fifths) + 10;
+  const signatureX = 0.7 * CLEF_SIZE;
+  const width = signatureX + signatureWidth(fifths) + STAFF_GAP;
   return (
     <svg className={styles.staffHeader} width={width} aria-hidden="true">
       <defs>
@@ -69,19 +82,19 @@ export function StaffHeader({ fifths, name }: { fifths: number; name: string }) 
       </defs>
       <rect
         x="0"
-        y={STAFF_TOP - 40}
+        y={STAFF_TOP - 4 * STAFF_GAP}
         width={width}
-        height={4 * STAFF_GAP + 80}
+        height={12 * STAFF_GAP}
         fill="url(#staff-header-fade)"
       />
       {[0, 1, 2, 3, 4].map((i) => (
         <line key={i} className={styles.headerLine} x1="0" x2={width} y1={y(E4 + 2 * i)} y2={y(E4 + 2 * i)} />
       ))}
-      <text className={styles.clef} x="6" y={y(E4) + 12}>
+      <text className={styles.clef} x="6" y={y(E4) + 0.2 * CLEF_SIZE} fontSize={CLEF_SIZE}>
         𝄞
       </text>
-      <Signature x={40} fifths={fifths} />
-      <text className={styles.keyName} x="6" y={STAFF_TOP - 22}>
+      <Signature x={signatureX} fifths={fifths} />
+      <text className={styles.keyName} x="6" y={STAFF_TOP - KEY_NAME_DY}>
         {name}
       </text>
     </svg>
@@ -140,8 +153,8 @@ function StaffChord({ x, notes, beatUnit }: ChordProps) {
           <line
             key={`${note.step}-${s}`}
             className={styles.ledger}
-            x1={cx + dx - RX - 3}
-            x2={cx + dx + RX + 3}
+            x1={cx + dx - RX - LEDGER_EXTRA}
+            x2={cx + dx + RX + LEDGER_EXTRA}
             y1={y(s)}
             y2={y(s)}
           />
@@ -160,13 +173,14 @@ function StaffChord({ x, notes, beatUnit }: ChordProps) {
       ))}
       {beatUnit > 1 && <line className={styles.stem} x1={stemX} x2={stemX} y1={stemFrom} y2={stemTo} />}
       {Array.from({ length: flags }, (_, i) => {
-        const start = stemTo + (stemUp ? i * 7 : -i * 7);
+        const g = STAFF_GAP / 10;
+        const start = stemTo + (stemUp ? i * 7 * g : -i * 7 * g);
         const dir = stemUp ? 1 : -1;
         return (
           <path
             key={i}
             className={styles.flag}
-            d={`M ${stemX} ${start} q 9 ${6 * dir} 7 ${18 * dir}`}
+            d={`M ${stemX} ${start} q ${9 * g} ${6 * g * dir} ${7 * g} ${18 * g * dir}`}
           />
         );
       })}
@@ -174,8 +188,9 @@ function StaffChord({ x, notes, beatUnit }: ChordProps) {
         <text
           key={note.step}
           className={styles.accidental}
-          x={cx + leftmost - RX - 3 - column * 9}
-          y={y(note.step) + 5}
+          x={cx + leftmost - RX - 0.3 * STAFF_GAP - column * ACCIDENTAL_WIDTH}
+          y={y(note.step) + ACCIDENTAL_DY}
+          fontSize={ACCIDENTAL_SIZE}
         >
           {SIGNS[note.sign ?? 0]}
         </text>
@@ -208,13 +223,13 @@ export function StaffNotes({ track, keyChanges, pxPerBeat, beatUnit }: NotesProp
         // Relative keys (D -> Hm) share the signature, so only the name is shown.
         const sameSignature = change.fifths === change.previousFifths;
         const width = sameSignature ? 0 : signatureWidth(change.fifths, change.previousFifths);
-        const x = change.beat * pxPerBeat - 12 - width;
+        const x = change.beat * pxPerBeat - STAFF_GAP - width;
         return (
           <g key={`key-${change.beat}`}>
             {!sameSignature && (
               <Signature x={x} fifths={change.fifths} cancel={change.previousFifths} />
             )}
-            <text className={styles.keyName} x={x} y={STAFF_TOP - 22}>
+            <text className={styles.keyName} x={x} y={STAFF_TOP - KEY_NAME_DY}>
               {change.name}
             </text>
           </g>
