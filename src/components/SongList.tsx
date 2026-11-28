@@ -6,9 +6,11 @@ interface Props {
   selectedId: string | undefined;
   onSelect: (id: string) => void;
   onAdd: () => void;
+  onImport: () => void;
+  onExport: () => void;
 }
 
-export function SongList({ songs, selectedId, onSelect, onAdd }: Props) {
+export function SongList({ songs, selectedId, onSelect, onAdd, onImport, onExport }: Props) {
   return (
     <nav>
       <ul className={styles.list}>
@@ -27,6 +29,14 @@ export function SongList({ songs, selectedId, onSelect, onAdd }: Props) {
       <button type="button" className={`button ${styles.add}`} onClick={onAdd}>
         + New song
       </button>
+      <div className={styles.transfer}>
+        <button type="button" className="button" onClick={onImport}>
+          Import…
+        </button>
+        <button type="button" className="button" disabled={songs.length === 0} onClick={onExport}>
+          Export…
+        </button>
+      </div>
     </nav>
   );
 }

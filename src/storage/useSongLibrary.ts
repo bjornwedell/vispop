@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createSong } from '../model/song';
 import type { Song } from '../model/types';
 import { loadSongs, saveSongs } from './songStorage';
+import { type ImportMode, mergeSongs } from './transfer';
 
 export function useSongLibrary() {
   const [songs, setSongs] = useState<Song[]>(loadSongs);
@@ -25,5 +26,12 @@ export function useSongLibrary() {
     setSongs((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
-  return { songs, addSong, updateSong, deleteSong };
+  /** Returns the ids the imported songs got in the library. */
+  const importSongs = (imported: Song[], mode: ImportMode) => {
+    const result = mergeSongs(songs, imported, mode);
+    setSongs(result.songs);
+    return result.importedIds;
+  };
+
+  return { songs, addSong, updateSong, deleteSong, importSongs };
 }

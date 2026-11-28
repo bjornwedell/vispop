@@ -35,6 +35,11 @@ pnpm run build
 
 *Duplicate* copies a song, e.g. to write new lyrics over the same music.
 
+**Export… / Import…** (sidebar) move songs between browsers: export the chosen songs to a
+`.json` file, then import that file elsewhere. Songs that already exist there (same song id) are
+either replaced by the imported version or kept as a copy. Files from older app versions are
+migrated on import ([src/storage/transfer.ts](src/storage/transfer.ts)).
+
 Songs are stored in `localStorage` (key `vispop.library`). Older stored versions are migrated on
 load (a backup of the old data is kept under `vispop.library.backup-v<version>`).
 

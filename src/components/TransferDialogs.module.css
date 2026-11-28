@@ -1,0 +1,85 @@
+.dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 4rem);
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.title {
+  margin: 0 0 0.5rem;
+  font-size: 1.3rem;
+}
+
+.help {
+  margin: 0 0 1rem;
+  color: var(--text-muted);
+}
+
+.checklist {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.list {
+  max-height: 40vh;
+  margin: 0;
+  padding: 0.25rem 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.75rem;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--bg-hover);
+}
+
+.all {
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.songTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+.conflicts {
+  margin: 1rem 0 0;
+  padding: 0.5rem 0.25rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+}
+
+.conflicts legend {
+  padding: 0 0.4rem;
+  color: var(--accent);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
