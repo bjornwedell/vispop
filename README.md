@@ -33,8 +33,12 @@ pnpm run build
    syllable (at any time) makes it the current position and keeps scrolling at the set tempo.
    Tap **space** on the beat to set the tempo (each tap also snaps to the nearest beat), or use
    the −/+ buttons. **Esc** stops. Chords are shown above the lyrics.
-   With **Notes** on, a treble staff below the lyrics shows the latest chord as notes on every
-   beat (a quarter note per beat in x/4, an eighth in x/8). Voicings use smooth voice leading
+   **Staves** adds treble staves below the lyrics that show the latest chord as notes on every
+   beat (a quarter note per beat in x/4, an eighth in x/8): *Concert* pitch and/or the written
+   part for transposing instruments – *B♭* (clarinet, trumpet, soprano/tenor sax: a whole step
+   up), *E♭* (alto/baritone sax), *F* (horn), *A* (A clarinet). Each staff has a legend
+   ("Concert", "Written B♭") and its own key signature; written keys use the simpler enharmonic
+   key when needed (concert B → written D♭, not C#). Voicings use smooth voice leading
    (the inversion closest to the previous chord), a slash chord's bass is the lowest note, and
    accidentals follow notation rules per bar relative to the key signature. The current key
    signature and key name are shown by the clef; key changes appear where they happen. See

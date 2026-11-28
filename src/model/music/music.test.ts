@@ -4,13 +4,15 @@ import type { ChordNames, Song } from '../types';
 import { parseChord } from './chord';
 import {
   computeKeyChanges,
+  getKey,
   keyAt,
   keyName,
   setKey,
   signatureAccidentals,
   signatureSteps,
 } from './key';
-import { computeNoteTrack } from './noteTrack';
+import { computeNoteTrack, computeStaff } from './noteTrack';
+import { getTransposition, transposeKey } from './transposition';
 import type { Note, Spelling } from './notes';
 import { voiceChord } from './voicing';
 
@@ -162,5 +164,43 @@ describe('keys', () => {
     const signs = track.map((b) => b.notes.map((n) => n.sign ?? '-').join(' '));
     // C major: F# needs a sharp. G major (from beat 2): F# is in the key, F needs a natural.
     expect(signs).toEqual(['- 1 -', '- - -', '- - -', '- - -', '- 0 -', '- - -']);
+  });
+});
+
+describe('transposing instruments', () => {
+  const written = (keyId: string, transposition: string) => {
+    const t = getTransposition(transposition);
+    if (!t) throw new Error(transposition);
+    return transposeKey(getKey(keyId), t.interval).key.id;
+  };
+
+  it('transposes keys and prefers the simpler enharmonic key', () => {
+    expect(['C', 'F', 'Bb', 'Am', 'B', 'F#m'].map((k) => written(k, 'Bb'))).toEqual([
+      'D',
+      'G',
+      'C',
+      'Bm',
+      'Db',
+      'G#m',
+    ]);
+    expect(['C', 'F', 'Ab'].map((k) => written(k, 'Eb'))).toEqual(['A', 'D', 'F']);
+    expect(written('C', 'F')).toBe('G');
+    expect(written('G', 'C')).toBe('G');
+  });
+
+  it('writes the notes a whole step up for B♭ instruments, spelled in the written key', () => {
+    const song: Song = {
+      ...createSong(),
+      timeSignature: { beatsPerBar: 2, beatUnit: 4 },
+      bars: 1,
+      chords: { 0: 'C', 1: 'H' },
+      keys: { 0: 'B' },
+    };
+    const staff = computeStaff(song, [2, 1]);
+    expect(staff.keyChanges.map((c) => c.key.id)).toEqual(['Db']);
+    expect(
+      staff.track.map((b) => b.notes.map((n) => `${withOctave(n)}${n.sign === undefined ? '' : `(${n.sign})`}`).join(' ')),
+    // Concert C in B major is written D (not E𝄫) in D♭ major; the flats return after the naturals.
+    ).toEqual(['D4(0) Gb4 A4(0)', 'Db4(-1) F4 Ab4(-1)']);
   });
 });

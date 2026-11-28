@@ -204,9 +204,7 @@
 
 /* Layout with the notes staff below the lyrics (staff geometry: NotesStaff.tsx) */
 
-.withNotes {
-  height: 380px;
-}
+/* .withNotes height is set inline: it grows with the number of staves. */
 
 .withNotes .chord {
   top: 34px;
@@ -249,6 +247,43 @@
 .signature {
   fill: var(--text);
   font-family: 'Noto Music', 'Bravura', 'Apple Symbols', 'Segoe UI Symbol', serif;
+}
+
+.staves {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--text-muted);
+}
+
+.staves > span {
+  margin-right: 0.2rem;
+}
+
+.staveToggle {
+  min-width: 2.4rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.staveToggle:hover {
+  background: var(--bg-hover);
+}
+
+.staveOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.legend {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .keyName {

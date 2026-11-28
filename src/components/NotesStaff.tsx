@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { signatureSteps } from '../model/music/key';
 import type { BeatNotes, StaffNote } from '../model/music/noteTrack';
 import styles from './PlayView.module.css';
@@ -8,6 +9,8 @@ import styles from './PlayView.module.css';
  */
 export const STAFF_GAP = 13;
 export const STAFF_BOTTOM = 282;
+/** Vertical distance between stacked staves (concert and transposed). */
+export const STAFF_SPACING = 10 * STAFF_GAP;
 const STAFF_TOP = STAFF_BOTTOM - 4 * STAFF_GAP;
 const STEP = STAFF_GAP / 2;
 const E4 = 30;
@@ -57,21 +60,40 @@ function Signature({ x, fifths, cancel = 0 }: { x: number; fifths: number; cance
 const signatureWidth = (fifths: number, cancel = 0) =>
   Math.abs(fifths === 0 ? cancel : fifths) * SIGNATURE_SPACING;
 
-/** The five staff lines; they stay in place while the notes scroll. */
-export function StaffLines() {
+/** Moves the content of staff number `index` down to its place in the stack. */
+const Stacked = ({ index, children }: { index: number; children: ReactNode }) => (
+  <g transform={`translate(0 ${index * STAFF_SPACING})`}>{children}</g>
+);
+
+/** The five lines of each staff; they stay in place while the notes scroll. */
+export function StaffLines({ count }: { count: number }) {
   return (
     <svg className={styles.staff} aria-hidden="true">
-      {[0, 1, 2, 3, 4].map((i) => (
-        <line key={i} x1="0" x2="100%" y1={y(E4 + 2 * i)} y2={y(E4 + 2 * i)} />
+      {Array.from({ length: count }, (_, index) => (
+        <Stacked key={index} index={index}>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <line key={i} x1="0" x2="100%" y1={y(E4 + 2 * i)} y2={y(E4 + 2 * i)} />
+          ))}
+        </Stacked>
       ))}
     </svg>
   );
 }
 
-/** Clef, current key signature and key name at the left edge, drawn over the scrolling notes. */
-export function StaffHeader({ fifths, name }: { fifths: number; name: string }) {
+export interface StaffHeading {
+  /** "Concert" or "Written B♭". */
+  legend: string;
+  keyName: string;
+  fifths: number;
+}
+
+/**
+ * Legend, clef, current key signature and key name at the left edge of each staff, drawn
+ * over the scrolling notes.
+ */
+export function StaffHeader({ staves }: { staves: StaffHeading[] }) {
   const signatureX = 0.7 * CLEF_SIZE;
-  const width = signatureX + signatureWidth(fifths) + STAFF_GAP;
+  const width = signatureX + Math.max(0, ...staves.map((s) => signatureWidth(s.fifths))) + STAFF_GAP;
   return (
     <svg className={styles.staffHeader} width={width} aria-hidden="true">
       <defs>
@@ -80,23 +102,35 @@ export function StaffHeader({ fifths, name }: { fifths: number; name: string }) 
           <stop offset="100%" stopColor="#090d16" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <rect
-        x="0"
-        y={STAFF_TOP - 4 * STAFF_GAP}
-        width={width}
-        height={12 * STAFF_GAP}
-        fill="url(#staff-header-fade)"
-      />
-      {[0, 1, 2, 3, 4].map((i) => (
-        <line key={i} className={styles.headerLine} x1="0" x2={width} y1={y(E4 + 2 * i)} y2={y(E4 + 2 * i)} />
+      {staves.map((staff, index) => (
+        <Stacked key={staff.legend} index={index}>
+          <rect
+            x="0"
+            y={STAFF_TOP - 4 * STAFF_GAP}
+            width={width}
+            height={STAFF_SPACING}
+            fill="url(#staff-header-fade)"
+          />
+          {[0, 1, 2, 3, 4].map((i) => (
+            <line
+              key={i}
+              className={styles.headerLine}
+              x1="0"
+              x2={width}
+              y1={y(E4 + 2 * i)}
+              y2={y(E4 + 2 * i)}
+            />
+          ))}
+          <text className={styles.clef} x="6" y={y(E4) + 0.2 * CLEF_SIZE} fontSize={CLEF_SIZE}>
+            𝄞
+          </text>
+          <Signature x={signatureX} fifths={staff.fifths} />
+          <text className={styles.keyName} x="6" y={STAFF_TOP - KEY_NAME_DY}>
+            <tspan className={styles.legend}>{staff.legend}</tspan>
+            <tspan dx="8">{staff.keyName}</tspan>
+          </text>
+        </Stacked>
       ))}
-      <text className={styles.clef} x="6" y={y(E4) + 0.2 * CLEF_SIZE} fontSize={CLEF_SIZE}>
-        𝄞
-      </text>
-      <Signature x={signatureX} fifths={fifths} />
-      <text className={styles.keyName} x="6" y={STAFF_TOP - KEY_NAME_DY}>
-        {name}
-      </text>
     </svg>
   );
 }
@@ -206,18 +240,44 @@ export interface StaffKeyChange {
   name: string;
 }
 
-interface NotesProps {
+export interface StaffContent {
   track: BeatNotes[];
   keyChanges: StaffKeyChange[];
+}
+
+interface NotesProps {
+  staves: StaffContent[];
   pxPerBeat: number;
   beatUnit: number;
 }
 
-/** All chords and key changes of the song, positioned on the scrolling track. */
-export function StaffNotes({ track, keyChanges, pxPerBeat, beatUnit }: NotesProps) {
-  const lastBeat = Math.max(track[track.length - 1]?.beat ?? 0, keyChanges[keyChanges.length - 1]?.beat ?? 0);
+/** All chords and key changes of each staff, positioned on the scrolling track. */
+export function StaffNotes({ staves, pxPerBeat, beatUnit }: NotesProps) {
+  const lastBeat = Math.max(
+    0,
+    ...staves.map(({ track, keyChanges }) =>
+      Math.max(track[track.length - 1]?.beat ?? 0, keyChanges[keyChanges.length - 1]?.beat ?? 0),
+    ),
+  );
   return (
     <svg className={styles.staffNotes} width={(lastBeat + 2) * pxPerBeat} aria-hidden="true">
+      {staves.map((staff, index) => (
+        <Stacked key={index} index={index}>
+          <StaffContentNotes {...staff} pxPerBeat={pxPerBeat} beatUnit={beatUnit} />
+        </Stacked>
+      ))}
+    </svg>
+  );
+}
+
+function StaffContentNotes({
+  track,
+  keyChanges,
+  pxPerBeat,
+  beatUnit,
+}: StaffContent & { pxPerBeat: number; beatUnit: number }) {
+  return (
+    <>
       {keyChanges.map((change) => {
         // The new signature sits just left of the beat, before any accidentals of its chord.
         // Relative keys (D -> Hm) share the signature, so only the name is shown.
@@ -238,6 +298,6 @@ export function StaffNotes({ track, keyChanges, pxPerBeat, beatUnit }: NotesProp
       {track.map(({ beat, notes }) => (
         <StaffChord key={beat} x={beat * pxPerBeat} notes={notes} beatUnit={beatUnit} />
       ))}
-    </svg>
+    </>
   );
 }

@@ -1,8 +1,9 @@
 import { beatsPerBar, totalBeats } from '../grid';
 import type { Song } from '../types';
 import { parseChord } from './chord';
-import { computeKeyChanges, signatureAccidentals } from './key';
-import type { Note } from './notes';
+import { computeKeyChanges, type KeyChange, signatureAccidentals } from './key';
+import { type Interval, type Note, placeNote, transpose } from './notes';
+import { transposeKey } from './transposition';
 import { voiceChord } from './voicing';
 
 export interface StaffNote extends Note {
@@ -15,24 +16,51 @@ export interface BeatNotes {
   notes: StaffNote[];
 }
 
+export interface Staff {
+  track: BeatNotes[];
+  /** Same beats as computeKeyChanges(song), with the (written) keys of this staff. */
+  keyChanges: KeyChange[];
+}
+
+/**
+ * Transposes a note with the interval chosen for the written key. Notes outside the key can
+ * get double accidentals that way (C -> E𝄫 in D♭); then the plain interval is used (C -> D).
+ */
+function transposeNote(note: Note, keyInterval: Interval, plainInterval: Interval): Note {
+  const inKey = transpose(note, keyInterval);
+  const plain = transpose(note, plainInterval);
+  const spelling = Math.abs(inKey.accidental) > 1 && Math.abs(plain.accidental) < Math.abs(inKey.accidental) ? plain : inKey;
+  return placeNote(spelling, note.midi + keyInterval[0]);
+}
+
 /**
  * The notes to show on every beat: the voicing of the latest chord (none before the first
- * chord or after N.C.). Accidentals follow notation rules: shown when they differ from what
- * is in effect at that staff position – the key signature, or an earlier accidental in the
- * same bar. A key change starts afresh from the new key signature.
+ * chord or after N.C.), transposed from concert pitch by `interval` for transposing
+ * instruments. Voicings are chosen in concert pitch so all staves move the same way.
+ *
+ * Accidentals follow notation rules: shown when they differ from what is in effect at that
+ * staff position – the key signature, or an earlier accidental in the same bar. A key change
+ * starts afresh from the new key signature.
  */
-export function computeNoteTrack(song: Song): BeatNotes[] {
+export function computeStaff(song: Song, interval: Interval = [0, 0]): Staff {
   const perBar = beatsPerBar(song);
-  const result: BeatNotes[] = [];
+  const keyChanges = computeKeyChanges(song).map((change) => {
+    const written = transposeKey(change.key, interval);
+    return { beat: change.beat, key: written.key, interval: written.interval };
+  });
+  const track: BeatNotes[] = [];
   let current: Note[] | null = null;
   let previous: Note[] | null = null;
-  const keyChanges = computeKeyChanges(song);
-  let signature = signatureAccidentals(keyChanges[0].key.fifths);
+  let segment = keyChanges[0];
+  let signature = signatureAccidentals(segment.key.fifths);
   let inEffect = new Map<number, number>();
 
   for (let beat = 0; beat < totalBeats(song); beat++) {
     const keyChange = keyChanges.find((change) => change.beat === beat);
-    if (keyChange) signature = signatureAccidentals(keyChange.key.fifths);
+    if (keyChange) {
+      segment = keyChange;
+      signature = signatureAccidentals(keyChange.key.fifths);
+    }
     if (keyChange || beat % perBar === 0) inEffect = new Map();
     const symbol = song.chords[beat];
     if (symbol !== undefined) {
@@ -41,12 +69,16 @@ export function computeNoteTrack(song: Song): BeatNotes[] {
       if (current) previous = current;
     }
     if (!current) continue;
-    const notes = current.map((note) => {
+    const notes = current.map((concert) => {
+      const note = transposeNote(concert, segment.interval, interval);
       const shown = inEffect.get(note.step) ?? signature[note.letter];
       inEffect.set(note.step, note.accidental);
-      return note.accidental === shown ? { ...note } : { ...note, sign: note.accidental };
+      return note.accidental === shown ? note : { ...note, sign: note.accidental };
     });
-    result.push({ beat, notes });
+    track.push({ beat, notes });
   }
-  return result;
+  return { track, keyChanges: keyChanges.map(({ beat, key }) => ({ beat, key })) };
 }
+
+/** Concert-pitch notes per beat. */
+export const computeNoteTrack = (song: Song): BeatNotes[] => computeStaff(song).track;

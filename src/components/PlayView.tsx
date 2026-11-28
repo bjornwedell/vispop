@@ -1,14 +1,35 @@
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addTap, bpmFromTaps, clampBpm, DEFAULT_BPM } from '../model/tempo';
 import { computeKeyChanges, keyName } from '../model/music/key';
-import { computeNoteTrack } from '../model/music/noteTrack';
+import { computeStaff } from '../model/music/noteTrack';
+import { TRANSPOSITIONS } from '../model/music/transposition';
 import { computeTimeline } from '../model/timeline';
 import type { Song } from '../model/types';
-import { StaffHeader, StaffLines, StaffNotes, type StaffKeyChange } from './NotesStaff';
+import {
+  STAFF_SPACING,
+  type StaffContent,
+  StaffHeader,
+  type StaffHeading,
+  StaffLines,
+  StaffNotes,
+} from './NotesStaff';
 import styles from './PlayView.module.css';
 
 const ZOOM_KEY = 'vispop.playZoom';
-const NOTES_KEY = 'vispop.showNotes';
+const STAVES_KEY = 'vispop.staves';
+/** Stage height with one staff; each extra staff adds STAFF_SPACING. */
+const STAGE_HEIGHT_ONE_STAFF = 380;
+
+function loadStaves(): string[] {
+  try {
+    const raw = localStorage.getItem(STAVES_KEY);
+    if (raw) return JSON.parse(raw) as string[];
+  } catch {
+    // Fall through to the default.
+  }
+  // Earlier versions had a single on/off setting for the concert staff.
+  return localStorage.getItem('vispop.showNotes') === 'false' ? [] : ['C'];
+}
 /** Beats shown after the last beat before playback stops by itself. */
 const END_MARGIN_BEATS = 4;
 
@@ -39,19 +60,35 @@ export function PlayView({ song, onTempoChange }: Props) {
   const { stanzas, chords, bars: minBars, timeSignature, chordNames, keys } = song;
   // Tempo or title changes must not rebuild the timeline.
   const timeline = useMemo(() => computeTimeline(song), [stanzas, chords, minBars, timeSignature]);
-  const noteTrack = useMemo(
-    () => computeNoteTrack(song),
-    [stanzas, chords, minBars, timeSignature, chordNames, keys],
-  );
   const keyChanges = useMemo(() => computeKeyChanges(song), [keys]);
-  const staffKeyChanges: StaffKeyChange[] = keyChanges.slice(1).map((change, i) => ({
-    beat: change.beat,
-    fifths: change.key.fifths,
-    previousFifths: keyChanges[i].key.fifths,
-    name: keyName(change.key.id, chordNames),
-  }));
   const [keyIndex, setKeyIndex] = useState(0);
-  const currentKey = (keyChanges[keyIndex] ?? keyChanges[0]).key;
+  const [staveIds, setStaveIds] = useState(loadStaves);
+  const staves = useMemo(
+    () =>
+      TRANSPOSITIONS.filter((t) => staveIds.includes(t.id)).map((transposition) => ({
+        transposition,
+        staff: computeStaff(song, transposition.interval),
+      })),
+    [stanzas, chords, minBars, timeSignature, chordNames, keys, staveIds],
+  );
+  const staffContents: StaffContent[] = staves.map(({ staff }) => ({
+    track: staff.track,
+    keyChanges: staff.keyChanges.slice(1).map((change, i) => ({
+      beat: change.beat,
+      fifths: change.key.fifths,
+      previousFifths: staff.keyChanges[i].key.fifths,
+      name: keyName(change.key.id, chordNames),
+    })),
+  }));
+  // All staves change key on the same beats, so the concert key index applies to each.
+  const staffHeadings: StaffHeading[] = staves.map(({ transposition, staff }) => {
+    const { key: current } = staff.keyChanges[keyIndex] ?? staff.keyChanges[0];
+    return {
+      legend: transposition.id === 'C' ? 'Concert' : `Written ${transposition.name}`,
+      keyName: keyName(current.id, chordNames),
+      fifths: current.fifths,
+    };
+  });
   const beatsPerBar = Math.max(1, timeSignature.beatsPerBar);
   const startBeat = Math.min(0, Math.floor(timeline.syllables[0]?.beat ?? 0));
 
@@ -59,8 +96,7 @@ export function PlayView({ song, onTempoChange }: Props) {
   const [playing, setPlaying] = useState(false);
   const [pxPerBeat, setPxPerBeat] = useState(() => Number(localStorage.getItem(ZOOM_KEY)) || 160);
   const [tapCount, setTapCount] = useState(0);
-  const [showNotes, setShowNotes] = useState(() => localStorage.getItem(NOTES_KEY) !== 'false');
-  const notesVisible = showNotes && noteTrack.length > 0;
+  const notesVisible = staves.length > 0 && staves[0].staff.track.length > 0;
 
   const clock = useRef<Clock>({ playing: false, anchorBeat: startBeat, anchorTime: 0, bpm });
   const taps = useRef<number[]>([]);
@@ -201,9 +237,10 @@ export function PlayView({ song, onTempoChange }: Props) {
     localStorage.setItem(ZOOM_KEY, String(value));
   };
 
-  const changeShowNotes = (value: boolean) => {
-    setShowNotes(value);
-    localStorage.setItem(NOTES_KEY, String(value));
+  const toggleStave = (id: string) => {
+    const next = staveIds.includes(id) ? staveIds.filter((s) => s !== id) : [...staveIds, id];
+    setStaveIds(next);
+    localStorage.setItem(STAVES_KEY, JSON.stringify(next));
   };
 
   const toggleFullscreen = () => {
@@ -251,14 +288,26 @@ export function PlayView({ song, onTempoChange }: Props) {
             onChange={(e) => changeZoom(Number(e.target.value))}
           />
         </label>
-        <label className={styles.zoom} title="Show the chords as notes on a staff">
-          <input
-            type="checkbox"
-            checked={showNotes}
-            onChange={(e) => changeShowNotes(e.target.checked)}
-          />
-          Notes
-        </label>
+        <div className={styles.staves} role="group" aria-label="Note staves">
+          <span title="Show the chords as notes, in concert pitch or written for transposing instruments">
+            Staves
+          </span>
+          {TRANSPOSITIONS.map((t) => {
+            const on = staveIds.includes(t.id);
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={`${styles.staveToggle} ${on ? styles.staveOn : ''}`}
+                aria-pressed={on}
+                title={t.description}
+                onClick={() => toggleStave(t.id)}
+              >
+                {t.name}
+              </button>
+            );
+          })}
+        </div>
         <div className={styles.buttons}>
           <button type="button" className="button" onClick={stop} disabled={!playing}>
             Stop
@@ -275,17 +324,21 @@ export function PlayView({ song, onTempoChange }: Props) {
       <div className={styles.status}>
         {playing ? 'Playing – click a syllable to re-sync' : 'Click a syllable to start playing from it'}
       </div>
-      <div className={`${styles.stage} ${notesVisible ? styles.withNotes : ''}`}>
-        {notesVisible && <StaffLines />}
+      <div
+        className={`${styles.stage} ${notesVisible ? styles.withNotes : ''}`}
+        style={
+          notesVisible
+            ? { height: STAGE_HEIGHT_ONE_STAFF + (staves.length - 1) * STAFF_SPACING }
+            : undefined
+        }
+      >
+        {notesVisible && <StaffLines count={staves.length} />}
         <div ref={pointerRef} className={styles.pointer} />
-        {notesVisible && (
-          <StaffHeader fifths={currentKey.fifths} name={keyName(currentKey.id, chordNames)} />
-        )}
+        {notesVisible && <StaffHeader staves={staffHeadings} />}
         <div ref={trackRef} className={styles.track}>
           {notesVisible && (
             <StaffNotes
-              track={noteTrack}
-              keyChanges={staffKeyChanges}
+              staves={staffContents}
               pxPerBeat={pxPerBeat}
               beatUnit={timeSignature.beatUnit}
             />
