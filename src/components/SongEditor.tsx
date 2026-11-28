@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
-import { computeBeatLayout } from '../model/beats';
-import { applyLyrics, clearBeats, hasBeatMarks, hasUserEdits } from '../model/song';
+import { totalBars, totalBeats } from '../model/grid';
+import { updateLyrics } from '../model/resync';
+import { allLines, clearBeats, hasBeatMarks } from '../model/song';
 import { LANGUAGES } from '../model/syllabify';
 import type { Song } from '../model/types';
 import { BeatsView } from './BeatsView';
@@ -20,38 +21,35 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'play', label: '▶ Play' },
 ];
 
-const RESPLIT_WARNING =
-  'Splitting the lyrics again will remove all beat marks and manual syllable edits. Continue?';
-
 interface Props {
   song: Song;
   onChange: (update: (song: Song) => Song) => void;
   onDelete: () => void;
+  onDuplicate: () => void;
 }
 
-export function SongEditor({ song, onChange, onDelete }: Props) {
+export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
   const [tab, setTab] = useState<Tab>(song.stanzas.length > 0 ? 'beats' : 'lyrics');
-  const lyricsChanged = song.rawLyrics !== song.parsedFrom;
+  const [notice, setNotice] = useState<string | null>(null);
+  const reviewLines = allLines(song).filter((line) => line.review).length;
 
-  /** Re-splits silently when nothing would be lost; otherwise asks first. */
-  const resplit = (target: Song, force: boolean) => {
-    if (!hasUserEdits(song) || (force && window.confirm(RESPLIT_WARNING))) {
-      onChange(() => applyLyrics(target));
-      return true;
-    }
-    return false;
+  const applyUpdate = (target: Song, keepSyllables: boolean) => {
+    const hadBeats = hasBeatMarks(target);
+    const result = updateLyrics(target, keepSyllables);
+    onChange(() => result.song);
+    setNotice(
+      hadBeats && result.reviewLines > 0
+        ? `Lyrics updated. ${result.reviewLines} line${result.reviewLines > 1 ? 's' : ''} got new or guessed beats – marked in the Beats tab.`
+        : null,
+    );
   };
 
   const selectTab = (next: Tab) => {
-    if (next !== 'lyrics' && lyricsChanged) resplit(song, false);
+    if (next !== 'lyrics' && song.rawLyrics !== song.parsedFrom) applyUpdate(song, true);
     setTab(next);
   };
 
-  const changeLanguage = (language: string) => {
-    if (!resplit({ ...song, language }, true)) onChange((s) => ({ ...s, language }));
-  };
-
-  const layout = tab === 'beats' ? computeBeatLayout(song) : undefined;
+  const changeLanguage = (language: string) => applyUpdate({ ...song, language }, false);
 
   const changeTempo = useCallback(
     (tempo: number) => onChange((s) => ({ ...s, tempo })),
@@ -68,6 +66,14 @@ export function SongEditor({ song, onChange, onDelete }: Props) {
           aria-label="Song title"
           onChange={(e) => onChange((s) => ({ ...s, title: e.target.value }))}
         />
+        <button
+          type="button"
+          className="button"
+          title="Copy the song, e.g. to write new lyrics over the same music"
+          onClick={onDuplicate}
+        >
+          Duplicate
+        </button>
         <button
           type="button"
           className="button danger"
@@ -115,11 +121,11 @@ export function SongEditor({ song, onChange, onDelete }: Props) {
         ))}
       </div>
 
-      {tab !== 'lyrics' && lyricsChanged && (
+      {notice && (
         <div className={styles.banner}>
-          The lyrics text has changed since it was split into syllables.
-          <button type="button" className="button" onClick={() => resplit(song, true)}>
-            Split again
+          {notice}
+          <button type="button" className="button" onClick={() => setNotice(null)}>
+            OK
           </button>
         </div>
       )}
@@ -127,8 +133,9 @@ export function SongEditor({ song, onChange, onDelete }: Props) {
       {tab === 'lyrics' && (
         <section>
           <p className={styles.help}>
-            Paste or type the lyrics. Separate verses with a blank line. The text is split into
-            syllables automatically when you continue to the next step.
+            Paste or type the lyrics. Separate verses with a blank line. When you continue, the
+            text is split into syllables. Edited lyrics keep their sync: unchanged lines keep their
+            beats, and changed lines get beats from the lines they replace.
           </p>
           <textarea
             className={`input ${styles.lyricsInput}`}
@@ -159,29 +166,34 @@ export function SongEditor({ song, onChange, onDelete }: Props) {
         </section>
       )}
 
-      {tab === 'beats' && layout && (
+      {tab === 'beats' && (
         <section>
           <p className={styles.help}>
-            Click a syllable to toggle whether it is on a beat. Hover a syllable and use the{' '}
-            <b>+</b> on its left or right to add an empty beat before or after it (rest, held
-            note or pickup). Click an empty beat to remove it.
+            Click a syllable to put it on the next beat, or to take it off its beat. Hover an
+            on-beat syllable and use the <b>+</b> on its left to move it a beat later, or on its
+            right to hold it a beat longer. Click an empty beat to remove it. Moving a syllable
+            also moves the syllables right after it, until a rest absorbs the change – chords stay
+            on their beats.
           </p>
           <div className={styles.beatStats}>
             <span>
-              {layout.totalBeats} beats · {layout.totalBars} bars
+              {totalBeats(song)} beats · {totalBars(song)} bars
+              {reviewLines > 0 && ` · ${reviewLines} line${reviewLines > 1 ? 's' : ''} to check`}
             </span>
             <button
               type="button"
               className="button"
               disabled={!hasBeatMarks(song)}
               onClick={() => {
-                if (window.confirm('Remove all beat marks, empty beats and chords?')) onChange(clearBeats);
+                if (window.confirm('Take all syllables off their beats? Chords are kept.')) {
+                  onChange(clearBeats);
+                }
               }}
             >
               Clear beats
             </button>
           </div>
-          <BeatsView song={song} layout={layout} onChange={onChange} />
+          <BeatsView song={song} onChange={onChange} />
         </section>
       )}
 
@@ -190,8 +202,9 @@ export function SongEditor({ song, onChange, onDelete }: Props) {
           <p className={styles.help}>
             Click a beat and type a chord (e.g. C, Am, D#m7, Hm, G/H). <b>Enter</b>/<b>Tab</b> saves
             and moves to the next beat, an empty value removes the chord. Select bars by clicking
-            their numbers, then copy (<b>⌘/Ctrl+C</b>), select the first target bar and paste (
-            <b>⌘/Ctrl+V</b>).
+            their numbers (shift-click for more), then copy (<b>⌘/Ctrl+C</b>), select the first
+            target bar and paste (<b>⌘/Ctrl+V</b>). Inserting or deleting bars moves both chords
+            and lyrics.
           </p>
           <ChordsView song={song} onChange={onChange} />
         </section>

@@ -1,28 +1,29 @@
 import {
   type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   useEffect,
   useMemo,
   useState,
 } from 'react';
 import {
-  type BeatSlot,
+  type BeatCell,
   type ChordClipboard,
   clearBars,
-  computeBeatSlots,
+  computeBeatCells,
   copyBars,
   isValidChord,
   pasteBars,
   setChord,
 } from '../model/chords';
+import { addBarAtEnd, beatsPerBar, deleteBars, insertBars } from '../model/grid';
 import type { Song } from '../model/types';
 import styles from './ChordsView.module.css';
 
 const CLIPBOARD_KEY = 'vispop.chordClipboard';
 
 type Selection =
-  | { type: 'beat'; ref: string }
+  | { type: 'beat'; beat: number }
   | { type: 'bars'; anchor: number; focus: number }
   | null;
 
@@ -44,19 +45,19 @@ const isTextInput = (target: EventTarget | null) =>
   target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 
 export function ChordsView({ song, onChange }: Props) {
-  const slots = useMemo(() => computeBeatSlots(song), [song]);
-  const beatsPerBar = Math.max(1, song.timeSignature.beatsPerBar);
+  const cells = useMemo(() => computeBeatCells(song), [song]);
+  const perBar = beatsPerBar(song);
   const bars = useMemo(() => {
-    const result: BeatSlot[][] = [];
-    for (const slot of slots) (result[slot.bar] ??= []).push(slot);
+    const result: BeatCell[][] = [];
+    for (const cell of cells) (result[cell.bar] ??= []).push(cell);
     return result;
-  }, [slots]);
+  }, [cells]);
 
   const [selection, setSelection] = useState<Selection>(null);
   const [draft, setDraft] = useState('');
   const [clipboard, setClipboard] = useState<ChordClipboard | null>(loadClipboard);
 
-  const chordOf = (ref: string) => song.chords?.[ref] ?? '';
+  const chordOf = (beat: number) => song.chords[beat] ?? '';
   const selectedBars =
     selection?.type === 'bars'
       ? {
@@ -64,17 +65,16 @@ export function ChordsView({ song, onChange }: Props) {
           to: Math.max(selection.anchor, selection.focus),
         }
       : null;
-  const selectedSlot =
-    selection?.type === 'beat' ? slots.find((s) => s.ref === selection.ref) : undefined;
-  const pasteTarget = selectedBars?.from;
+  const selectedBeat = selection?.type === 'beat' ? selection.beat : undefined;
+  const barCount = selectedBars ? selectedBars.to - selectedBars.from + 1 : 0;
 
-  const selectBeat = (slot: BeatSlot | undefined) => {
-    if (!slot) {
+  const selectBeat = (beat: number | undefined) => {
+    if (beat === undefined || beat < 0 || beat >= cells.length) {
       setSelection(null);
       return;
     }
-    setSelection({ type: 'beat', ref: slot.ref });
-    setDraft(chordOf(slot.ref));
+    setSelection({ type: 'beat', beat });
+    setDraft(chordOf(beat));
   };
 
   const selectBar = (bar: number, event: MouseEvent) => {
@@ -87,31 +87,47 @@ export function ChordsView({ song, onChange }: Props) {
 
   /** Saves the draft for the selected beat. Returns false if the chord is invalid. */
   const commitDraft = () => {
-    if (!selectedSlot) return true;
+    if (selectedBeat === undefined) return true;
     const value = draft.trim();
-    if (value === chordOf(selectedSlot.ref)) return true;
+    if (value === chordOf(selectedBeat)) return true;
     if (value && !isValidChord(value)) return false;
-    onChange((s) => setChord(s, computeBeatSlots(s), selectedSlot.ref, value));
+    onChange((s) => setChord(s, selectedBeat, value));
     return true;
   };
 
   const copy = () => {
     if (!selectedBars) return;
-    const copied = copyBars(song, slots, selectedBars.from, selectedBars.to);
+    const copied = copyBars(song, selectedBars.from, selectedBars.to);
     setClipboard(copied);
     localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(copied));
   };
 
   const paste = () => {
-    if (!clipboard || pasteTarget === undefined) return;
-    onChange((s) => pasteBars(s, computeBeatSlots(s), clipboard, pasteTarget));
-    const last = Math.min(pasteTarget + clipboard.bars.length - 1, bars.length - 1);
-    setSelection({ type: 'bars', anchor: pasteTarget, focus: last });
+    if (!clipboard || !selectedBars) return;
+    const target = selectedBars.from;
+    onChange((s) => pasteBars(s, clipboard, target));
+    setSelection({ type: 'bars', anchor: target, focus: target + clipboard.bars.length - 1 });
   };
 
   const clear = () => {
     if (!selectedBars) return;
-    onChange((s) => clearBars(s, computeBeatSlots(s), selectedBars.from, selectedBars.to));
+    onChange((s) => clearBars(s, selectedBars.from, selectedBars.to));
+  };
+
+  const insert = () => {
+    if (!selectedBars) return;
+    onChange((s) => insertBars(s, selectedBars.from, barCount));
+  };
+
+  const remove = () => {
+    if (!selectedBars) return;
+    const label =
+      barCount === 1 ? `bar ${selectedBars.from + 1}` : `bars ${selectedBars.from + 1}–${selectedBars.to + 1}`;
+    if (!window.confirm(`Delete ${label}? Their chords are removed and the beats of their syllables are cleared.`)) {
+      return;
+    }
+    onChange((s) => deleteBars(s, selectedBars.from, selectedBars.to));
+    setSelection(null);
   };
 
   // Keyboard shortcuts for bar selections: Cmd/Ctrl+C, Cmd/Ctrl+V, Delete, Escape.
@@ -122,7 +138,7 @@ export function ChordsView({ song, onChange }: Props) {
       if (mod && e.code === 'KeyC' && selectedBars) {
         e.preventDefault();
         copy();
-      } else if (mod && e.code === 'KeyV' && pasteTarget !== undefined) {
+      } else if (mod && e.code === 'KeyV' && selectedBars) {
         e.preventDefault();
         paste();
       } else if ((e.code === 'Delete' || e.code === 'Backspace') && selectedBars) {
@@ -136,21 +152,16 @@ export function ChordsView({ song, onChange }: Props) {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>, slot: BeatSlot) => {
-    const index = slots.indexOf(slot);
+  const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>, beat: number) => {
     if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Tab') {
       e.preventDefault();
       if (!commitDraft()) return;
-      selectBeat(slots[e.shiftKey ? index - 1 : index + 1]);
+      selectBeat(e.shiftKey ? beat - 1 : beat + 1);
     } else if (e.code === 'Escape') {
       e.stopPropagation();
       setSelection(null);
     }
   };
-
-  if (slots.length === 0) {
-    return <p className={styles.empty}>Mark some syllables as beats in the Beats tab first.</p>;
-  }
 
   const draftInvalid = draft.trim() !== '' && !isValidChord(draft);
 
@@ -159,7 +170,7 @@ export function ChordsView({ song, onChange }: Props) {
       <div className={styles.toolbar}>
         <span className={styles.selectionInfo}>
           {selectedBars
-            ? selectedBars.from === selectedBars.to
+            ? barCount === 1
               ? `Bar ${selectedBars.from + 1} selected`
               : `Bars ${selectedBars.from + 1}–${selectedBars.to + 1} selected`
             : 'Click a bar number to select bars (shift-click for more)'}
@@ -167,23 +178,46 @@ export function ChordsView({ song, onChange }: Props) {
         <button type="button" className="button" disabled={!selectedBars} onClick={copy}>
           Copy
         </button>
-        <button
-          type="button"
-          className="button"
-          disabled={!clipboard || pasteTarget === undefined}
-          onClick={paste}
-        >
-          Paste{clipboard ? ` (${clipboard.bars.length} bar${clipboard.bars.length > 1 ? 's' : ''})` : ''}
+        <button type="button" className="button" disabled={!clipboard || !selectedBars} onClick={paste}>
+          Paste
+          {clipboard ? ` (${clipboard.bars.length} bar${clipboard.bars.length > 1 ? 's' : ''})` : ''}
         </button>
         <button type="button" className="button" disabled={!selectedBars} onClick={clear}>
           Clear chords
         </button>
+        <span className={styles.divider} />
+        <button
+          type="button"
+          className="button"
+          disabled={!selectedBars}
+          title="Insert empty bars before the selection (moves chords and lyrics)"
+          onClick={insert}
+        >
+          Insert {barCount > 1 ? `${barCount} bars` : 'bar'}
+        </button>
+        <button
+          type="button"
+          className="button"
+          disabled={!selectedBars}
+          title="Delete the selected bars (moves chords and lyrics)"
+          onClick={remove}
+        >
+          Delete {barCount > 1 ? `${barCount} bars` : 'bar'}
+        </button>
+        <button type="button" className="button" onClick={() => onChange(addBarAtEnd)}>
+          + Bar at end
+        </button>
       </div>
 
-      <div className={styles.grid} style={{ '--beats': beatsPerBar } as CSSProperties}>
-        {bars.map((barSlots, bar) => {
+      {cells.length === 0 && (
+        <p className={styles.empty}>
+          No bars yet. Mark syllables as beats in the Beats tab, or add bars here.
+        </p>
+      )}
+
+      <div className={styles.grid} style={{ '--beats': perBar } as CSSProperties}>
+        {bars.map((barCells, bar) => {
           const barSelected = selectedBars && bar >= selectedBars.from && bar <= selectedBars.to;
-          const padding = beatsPerBar - barSlots.length;
           return (
             <div key={bar} className={`${styles.bar} ${barSelected ? styles.barSelected : ''}`}>
               <button
@@ -195,20 +229,20 @@ export function ChordsView({ song, onChange }: Props) {
                 {bar + 1}
               </button>
               <div className={styles.beats}>
-                {barSlots.map((slot) => {
-                  const editing = selectedSlot?.ref === slot.ref;
+                {barCells.map((cell) => {
+                  const editing = selectedBeat === cell.beat;
                   return (
                     <div
-                      key={slot.ref}
+                      key={cell.beat}
                       role="button"
                       tabIndex={editing ? -1 : 0}
-                      aria-label={`Beat ${slot.beatInBar + 1} of bar ${bar + 1}`}
+                      aria-label={`Beat ${cell.beatInBar + 1} of bar ${bar + 1}`}
                       className={`${styles.beat} ${editing ? styles.beatSelected : ''}`}
-                      onClick={() => !editing && selectBeat(slot)}
+                      onClick={() => !editing && selectBeat(cell.beat)}
                       onKeyDown={(e) => {
                         if (!editing && (e.code === 'Enter' || e.code === 'Space')) {
                           e.preventDefault();
-                          selectBeat(slot);
+                          selectBeat(cell.beat);
                         }
                       }}
                     >
@@ -221,27 +255,24 @@ export function ChordsView({ song, onChange }: Props) {
                             placeholder="Chord"
                             aria-label="Chord"
                             onChange={(e) => setDraft(e.target.value)}
-                            onKeyDown={(e) => onInputKeyDown(e, slot)}
+                            onKeyDown={(e) => onInputKeyDown(e, cell.beat)}
                             onBlur={() => {
                               commitDraft();
                               setSelection((prev) =>
-                                prev?.type === 'beat' && prev.ref === slot.ref ? null : prev,
+                                prev?.type === 'beat' && prev.beat === cell.beat ? null : prev,
                               );
                             }}
                           />
                         ) : (
-                          chordOf(slot.ref)
+                          chordOf(cell.beat)
                         )}
                       </div>
-                      <div className={`${styles.lyrics} ${slot.onBeat ? '' : styles.rest}`}>
-                        {slot.lyrics || '·'}
+                      <div className={`${styles.lyrics} ${cell.onBeat ? '' : styles.rest}`}>
+                        {cell.lyrics || '·'}
                       </div>
                     </div>
                   );
                 })}
-                {Array.from({ length: padding }, (_, i) => (
-                  <div key={`pad-${i}`} className={styles.padding} />
-                ))}
               </div>
             </div>
           );

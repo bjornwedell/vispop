@@ -12,7 +12,7 @@ function WordEditor({ word, onToggle }: { word: Word; onToggle: (charIndex: numb
   const chars: { char: string; onBeat: boolean; boundaryBefore: boolean }[] = [];
   for (const syllable of word.syllables) {
     Array.from(syllable.text).forEach((char, i) => {
-      chars.push({ char, onBeat: Boolean(syllable.onBeat), boundaryBefore: i === 0 });
+      chars.push({ char, onBeat: syllable.beat !== undefined, boundaryBefore: i === 0 });
     });
   }
 

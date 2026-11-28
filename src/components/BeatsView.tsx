@@ -1,12 +1,18 @@
 import { Fragment } from 'react';
-import type { BeatLayout, BeatPosition } from '../model/beats';
-import { changeEmptyBeats, type EmptyBeatSide, toggleBeat } from '../model/song';
+import type { BeatPosition } from '../model/grid';
+import {
+  delaySyllable,
+  holdSyllable,
+  pullBack,
+  setLineReviewed,
+  toggleBeat,
+} from '../model/song';
+import { computeBeatLayout, type RestBeat } from '../model/timeline';
 import type { Song, Syllable } from '../model/types';
 import styles from './LyricsView.module.css';
 
 interface Props {
   song: Song;
-  layout: BeatLayout;
   onChange: (update: (song: Song) => Song) => void;
 }
 
@@ -18,39 +24,47 @@ function BarLine({ position }: { position: BeatPosition }) {
   );
 }
 
-export function BeatsView({ song, layout, onChange }: Props) {
-  const renderEmptyBeats = (syllable: Syllable, side: EmptyBeatSide, beats: BeatPosition[]) =>
-    beats.map((empty) => (
-      <Fragment key={`${side}-${empty.beat}`}>
-        {empty.beatInBar === 0 && <BarLine position={empty} />}
-        <button
-          type="button"
-          className={styles.rest}
-          title="Empty beat – click to remove"
-          onClick={() => onChange((s) => changeEmptyBeats(s, syllable.id, side, -1))}
-        >
-          <span className={styles.beatNumber}>{empty.beatInBar + 1}</span>
-          <span className={styles.text}>·</span>
-        </button>
-      </Fragment>
-    ));
+export function BeatsView({ song, onChange }: Props) {
+  const layout = computeBeatLayout(song);
 
-  const renderSyllable = (syllable: Syllable) => {
-    const beats = layout.bySyllable.get(syllable.id);
-    const position = beats?.position;
-    return (
-      <Fragment key={syllable.id}>
-        {renderEmptyBeats(syllable, 'before', beats?.emptyBefore ?? [])}
-        {position?.beatInBar === 0 && <BarLine position={position} />}
-        <span className={styles.cell}>
+  const renderRests = (rests: RestBeat[]) =>
+    rests.map((rest) => {
+      const { owner } = rest;
+      return (
+        <Fragment key={`rest-${rest.beat}`}>
+          {rest.beatInBar === 0 && <BarLine position={rest} />}
           <button
             type="button"
-            className={`${styles.addRest} ${styles.addBefore}`}
-            title="Add an empty beat before this syllable"
-            onClick={() => onChange((s) => changeEmptyBeats(s, syllable.id, 'before', 1))}
+            className={styles.rest}
+            disabled={!owner}
+            title={owner ? 'Empty beat – click to remove (moves the next syllables earlier)' : 'Empty beat'}
+            onClick={() => owner && onChange((s) => pullBack(s, owner))}
           >
-            +
+            <span className={styles.beatNumber}>{rest.beatInBar + 1}</span>
+            <span className={styles.text}>·</span>
           </button>
+        </Fragment>
+      );
+    });
+
+  const renderSyllable = (syllable: Syllable) => {
+    const info = layout.get(syllable.id);
+    const position = info?.position;
+    return (
+      <Fragment key={syllable.id}>
+        {renderRests(info?.restsBefore ?? [])}
+        {position?.beatInBar === 0 && <BarLine position={position} />}
+        <span className={styles.cell}>
+          {position && (
+            <button
+              type="button"
+              className={`${styles.addRest} ${styles.addBefore}`}
+              title="Add an empty beat before this syllable (moves it later)"
+              onClick={() => onChange((s) => delaySyllable(s, syllable.id))}
+            >
+              +
+            </button>
+          )}
           <button
             type="button"
             className={`${styles.syllable} ${position ? styles.onBeat : ''}`}
@@ -60,16 +74,18 @@ export function BeatsView({ song, layout, onChange }: Props) {
             <span className={styles.beatNumber}>{position ? position.beatInBar + 1 : ''}</span>
             <span className={styles.text}>{syllable.text}</span>
           </button>
-          <button
-            type="button"
-            className={`${styles.addRest} ${styles.addAfter}`}
-            title="Add an empty beat after this syllable"
-            onClick={() => onChange((s) => changeEmptyBeats(s, syllable.id, 'after', 1))}
-          >
-            +
-          </button>
+          {position && info?.hasNextOnBeat && (
+            <button
+              type="button"
+              className={`${styles.addRest} ${styles.addAfter}`}
+              title="Hold this syllable one more beat (moves the next syllables later)"
+              onClick={() => onChange((s) => holdSyllable(s, syllable.id))}
+            >
+              +
+            </button>
+          )}
         </span>
-        {renderEmptyBeats(syllable, 'after', beats?.emptyAfter ?? [])}
+        {renderRests(info?.restsAfter ?? [])}
       </Fragment>
     );
   };
@@ -79,7 +95,17 @@ export function BeatsView({ song, layout, onChange }: Props) {
       {song.stanzas.map((stanza) => (
         <div key={stanza.id} className={styles.stanza}>
           {stanza.lines.map((line) => (
-            <div key={line.id} className={styles.line}>
+            <div key={line.id} className={`${styles.line} ${line.review ? styles.review : ''}`}>
+              {line.review && (
+                <button
+                  type="button"
+                  className={styles.reviewBadge}
+                  title="Beats in this line were guessed from the previous lyrics. Click when checked."
+                  onClick={() => onChange((s) => setLineReviewed(s, line.id))}
+                >
+                  check ✓
+                </button>
+              )}
               {line.words.map((word) => (
                 <span key={word.id} className={styles.word}>
                   {word.syllables.map(renderSyllable)}

@@ -1,26 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { computeBeatLayout } from './beats';
+import { addBarAtEnd, deleteBars, insertBars, totalBars } from './grid';
 import {
-  allSyllables,
-  applyLyrics,
-  changeEmptyBeats,
-  createSong,
+  canPullBack,
+  delaySyllable,
+  holdSyllable,
+  pullBack,
   toggleBeat,
   toggleSyllableBoundary,
 } from './song';
-import type { Song } from './types';
+import { beatsOf, songWith, sync, syllables } from './testUtils';
 
-function songWith(lyrics: string, beatsPerBar = 4): Song {
-  return applyLyrics({
-    ...createSong(),
-    rawLyrics: lyrics,
-    timeSignature: { beatsPerBar, beatUnit: 4 },
-  });
-}
-
-const syllables = (song: Song) => [...allSyllables(song)];
-
-describe('applyLyrics', () => {
+describe('parsing', () => {
   it('splits stanzas on blank lines and words into syllables', () => {
     const song = songWith('Nu tändas tusen\njuleljus\n\n\nPå jordens mörka rund');
     expect(song.stanzas).toHaveLength(2);
@@ -34,109 +24,95 @@ describe('applyLyrics', () => {
   });
 });
 
-describe('computeBeatLayout', () => {
-  it('numbers beats sequentially and places bars by time signature', () => {
-    let song = songWith('a b c d e', 3);
+describe('toggleBeat', () => {
+  it('puts syllables on the beat after the previous on-beat syllable', () => {
+    let song = songWith('a b c');
     for (const s of syllables(song)) song = toggleBeat(song, s.id);
-    const layout = computeBeatLayout(song);
-    const positions = syllables(song).map((s) => layout.bySyllable.get(s.id)?.position);
-    expect(positions.map((p) => [p?.bar, p?.beatInBar])).toEqual([
-      [0, 0],
-      [0, 1],
-      [0, 2],
-      [1, 0],
-      [1, 1],
-    ]);
-    expect(layout.totalBars).toBe(2);
+    expect(beatsOf(song)).toEqual([0, 1, 2]);
   });
 
-  it('supports a pickup and held notes through empty beats', () => {
-    let song = songWith('och nu sjung');
-    const [och, nu, sjung] = syllables(song);
-    song = toggleBeat(song, och.id);
-    song = toggleBeat(song, nu.id);
-    song = toggleBeat(song, sjung.id);
-    song = changeEmptyBeats(song, och.id, 'before', 3);
-    song = changeEmptyBeats(song, sjung.id, 'before', 2);
-
-    const layout = computeBeatLayout(song);
-    expect(layout.bySyllable.get(och.id)?.position).toEqual({ beat: 3, bar: 0, beatInBar: 3 });
-    expect(layout.bySyllable.get(nu.id)?.position).toEqual({ beat: 4, bar: 1, beatInBar: 0 });
-    expect(layout.bySyllable.get(sjung.id)?.emptyBefore.map((b) => b.beat)).toEqual([5, 6]);
-    expect(layout.bySyllable.get(sjung.id)?.position?.beat).toBe(7);
+  it('pushes following syllables only until a rest absorbs the shift', () => {
+    let song = sync(songWith('a b c d e'), [0, null, 1, 2, 5]);
+    song = toggleBeat(song, syllables(song)[1].id);
+    expect(beatsOf(song)).toEqual([0, 1, 2, 3, 5]);
   });
 
-  it('holds a syllable with empty beats after it, also at the end of the song', () => {
-    let song = songWith('ljus och sjung');
-    const [ljus, och, sjung] = syllables(song);
-    song = toggleBeat(song, ljus.id);
-    song = toggleBeat(song, sjung.id);
-    song = changeEmptyBeats(song, ljus.id, 'after', 1);
-    song = changeEmptyBeats(song, sjung.id, 'after', 2);
+  it('leaves a rest when a beat is removed', () => {
+    let song = sync(songWith('a b c'), [0, 1, 2]);
+    song = toggleBeat(song, syllables(song)[1].id);
+    expect(beatsOf(song)).toEqual([0, null, 2]);
+  });
+});
 
-    const layout = computeBeatLayout(song);
-    expect(layout.bySyllable.get(ljus.id)?.position?.beat).toBe(0);
-    expect(layout.bySyllable.get(ljus.id)?.emptyAfter.map((b) => b.beat)).toEqual([1]);
-    expect(layout.bySyllable.has(och.id)).toBe(false);
-    expect(layout.bySyllable.get(sjung.id)?.position?.beat).toBe(2);
-    expect(layout.totalBeats).toBe(5);
+describe('delay, hold and pull back', () => {
+  it('delays a syllable and its directly following syllables', () => {
+    let song = sync(songWith('a b c d'), [0, 1, 2, 4]);
+    song = delaySyllable(song, syllables(song)[1].id);
+    expect(beatsOf(song)).toEqual([0, 2, 3, 4]);
+    song = delaySyllable(song, syllables(song)[1].id);
+    expect(beatsOf(song)).toEqual([0, 3, 4, 5]);
   });
 
-  it('counts empty beats on off-beat syllables', () => {
-    let song = songWith('och nu');
-    const [och, nu] = syllables(song);
-    song = changeEmptyBeats(song, och.id, 'before', 3);
-    song = toggleBeat(song, nu.id);
-    expect(computeBeatLayout(song).bySyllable.get(nu.id)?.position?.beat).toBe(3);
+  it('holds a syllable by delaying the next on-beat syllable', () => {
+    let song = sync(songWith('a b c'), [0, null, 1]);
+    song = holdSyllable(song, syllables(song)[0].id);
+    expect(beatsOf(song)).toEqual([0, null, 2]);
   });
 
-  it('never lets empty beats go negative and omits zero values', () => {
-    let song = songWith('hej');
-    const [hej] = syllables(song);
-    song = changeEmptyBeats(song, hej.id, 'after', 1);
-    song = changeEmptyBeats(song, hej.id, 'after', -2);
-    expect(syllables(song)[0]).toEqual({ id: hej.id, text: 'hej' });
+  it('pulls a syllable back together with its directly following syllables', () => {
+    let song = sync(songWith('a b c d'), [0, 2, 3, 6]);
+    const b = syllables(song)[1].id;
+    expect(canPullBack(song, syllables(song)[0].id)).toBe(false);
+    expect(canPullBack(song, b)).toBe(true);
+    song = pullBack(song, b);
+    expect(beatsOf(song)).toEqual([0, 1, 2, 6]);
+    expect(canPullBack(song, b)).toBe(false);
   });
 });
 
 describe('toggleSyllableBoundary', () => {
-  it('merges two syllables and keeps the beat mark', () => {
-    let song = songWith('vinter');
-    const [vin, ter] = syllables(song);
-    song = toggleBeat(song, ter.id);
+  it('merges two syllables and keeps the first beat', () => {
+    let song = sync(songWith('vinter'), [null, 3]);
+    const [vin] = syllables(song);
     const wordId = song.stanzas[0].lines[0].words[0].id;
     song = toggleSyllableBoundary(song, wordId, 3);
-    const merged = syllables(song);
-    expect(merged).toHaveLength(1);
-    expect(merged[0]).toEqual({ id: vin.id, text: 'vinter', onBeat: true });
+    expect(syllables(song)).toEqual([{ id: vin.id, text: 'vinter', beat: 3 }]);
   });
 
-  it('splits a syllable and keeps the original id on the first part', () => {
-    let song = songWith('hm');
+  it('splits a syllable; the first part keeps id and beat', () => {
+    let song = sync(songWith('hm'), [2]);
     const [hm] = syllables(song);
     const wordId = song.stanzas[0].lines[0].words[0].id;
-    song = toggleSyllableBoundary(song, wordId, 1);
-    const parts = syllables(song);
-    expect(parts.map((s) => s.text)).toEqual(['h', 'm']);
-    expect(parts[0].id).toBe(hm.id);
-    expect(parts[1].id).not.toBe(hm.id);
-  });
-
-  it('keeps empty beats on the outer edges when splitting and merging', () => {
-    let song = songWith('hm');
-    const [hm] = syllables(song);
-    const wordId = song.stanzas[0].lines[0].words[0].id;
-    song = toggleBeat(song, hm.id);
-    song = changeEmptyBeats(song, hm.id, 'before', 1);
-    song = changeEmptyBeats(song, hm.id, 'after', 2);
     song = toggleSyllableBoundary(song, wordId, 1);
     const [h, m] = syllables(song);
-    expect(h).toEqual({ id: hm.id, text: 'h', onBeat: true, emptyBeatsBefore: 1 });
-    expect(m).toEqual({ id: m.id, text: 'm', emptyBeatsAfter: 2 });
+    expect(h).toEqual({ id: hm.id, text: 'h', beat: 2 });
+    expect(m).toEqual({ id: m.id, text: 'm' });
+  });
+});
 
-    song = toggleSyllableBoundary(song, wordId, 1);
-    expect(syllables(song)).toEqual([
-      { id: hm.id, text: 'hm', onBeat: true, emptyBeatsBefore: 1, emptyBeatsAfter: 2 },
-    ]);
+describe('bar grid', () => {
+  it('is long enough for all syllables and chords', () => {
+    const song = sync(songWith('a b'), [0, 5]);
+    expect(totalBars(song)).toBe(2);
+    expect(totalBars({ ...song, chords: { 12: 'C' } })).toBe(4);
+    expect(totalBars(addBarAtEnd(song))).toBe(3);
+  });
+
+  it('inserts bars, moving later syllables and chords', () => {
+    let song = sync(songWith('a b'), [1, 5]);
+    song = { ...song, chords: { 1: 'C', 4: 'G' } };
+    song = insertBars(song, 1);
+    expect(beatsOf(song)).toEqual([1, 9]);
+    expect(song.chords).toEqual({ 1: 'C', 8: 'G' });
+    expect(totalBars(song)).toBe(3);
+  });
+
+  it('deletes bars, removing their content and moving later content back', () => {
+    let song = sync(songWith('a b c'), [1, 5, 9]);
+    song = { ...song, chords: { 0: 'C', 4: 'G', 8: 'F' } };
+    song = deleteBars(song, 1, 1);
+    expect(beatsOf(song)).toEqual([1, null, 5]);
+    expect(song.chords).toEqual({ 0: 'C', 4: 'F' });
+    expect(totalBars(song)).toBe(2);
   });
 });

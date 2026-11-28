@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import styles from './App.module.css';
 import { SongEditor } from './components/SongEditor';
 import { SongList } from './components/SongList';
+import { duplicateSong } from './model/song';
 import { useSongLibrary } from './storage/useSongLibrary';
 
 const SELECTED_KEY = 'vispop.selectedSongId';
@@ -45,6 +46,7 @@ const App = () => {
             song={selected}
             onChange={(update) => updateSong(selected.id, update)}
             onDelete={() => handleDelete(selected.id)}
+            onDuplicate={() => setSelectedId(addSong(duplicateSong(selected)).id)}
           />
         ) : (
           <div className={styles.empty}>

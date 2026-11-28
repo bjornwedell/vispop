@@ -14,47 +14,64 @@ pnpm run typecheck
 pnpm run build
 ```
 
-1. **Lyrics** – paste the text. Blank lines separate verses.
+1. **Lyrics** – paste the text. Blank lines separate verses. Editing the lyrics later keeps the
+   sync (see *Rewriting lyrics* below).
 2. **Syllables** – the text is split automatically (Swedish rules). Click between letters to
    split, click a `·` to merge.
-3. **Beats** – click a syllable to toggle whether it is on a beat. Hover a syllable and use the
-   `+` on its left/right to add an empty beat before/after it (rest, held note, or pickup at the
-   start of the song); click an empty beat to remove it. Bar lines follow the time signature.
-
+3. **Beats** – click a syllable to put it on the next beat (or take it off its beat). On an
+   on-beat syllable, the left `+` moves it a beat later and the right `+` holds it a beat longer;
+   click an empty beat to remove it. These moves shift the directly following syllables until a
+   rest absorbs the change; chords stay where they are.
 4. **Chords** – a bar grid with one cell per beat. Click a beat and type a chord (C, Am, D#m7,
    Hm, G/H, N.C., …); Enter/Tab saves and moves on, an empty value removes it. Click bar numbers
    (shift-click to extend) to select bars, then Copy / Paste (⌘/Ctrl+C, ⌘/Ctrl+V) or Clear.
-   Pasting replaces the chords of as many bars as were copied, starting at the selected bar.
+   Insert / Delete bar and *+ Bar at end* change the song structure: lyrics and chords move
+   together.
 5. **▶ Play** – the song scrolls right to left past a fixed pointer that pulses on every beat
    (white on the first beat of a bar). Nothing moves until you click a syllable; clicking a
    syllable (at any time) makes it the current position and keeps scrolling at the set tempo.
    Tap **space** on the beat to set the tempo (each tap also snaps to the nearest beat), or use
-   the −/+ buttons. **Esc** stops. Chords are shown above the lyrics. Off-beat syllables are spread evenly between their beats.
+   the −/+ buttons. **Esc** stops. Chords are shown above the lyrics.
 
-Songs are stored in `localStorage` (key `vispop.library`).
+*Duplicate* copies a song, e.g. to write new lyrics over the same music.
+
+Songs are stored in `localStorage` (key `vispop.library`). Older stored versions are migrated on
+load (a backup of the old data is kept under `vispop.library.backup-v<version>`).
 
 ## Data model
 
-See [src/model/types.ts](src/model/types.ts).
+The song is a **beat grid**; lyrics and chords are placed on it independently. See
+[src/model/types.ts](src/model/types.ts).
 
 ```
-Song { title, language, timeSignature { beatsPerBar, beatUnit }, tempo?, rawLyrics, stanzas[], chords? }
+Song { title, language, timeSignature { beatsPerBar, beatUnit }, bars, chords, tempo?, rawLyrics, stanzas[] }
+  chords: { [beat]: "Am" }
   Stanza { lines[] }
-    Line { words[] }
+    Line { words[], review? }
       Word { syllables[] }
-        Syllable { text, onBeat?, emptyBeatsBefore?, emptyBeatsAfter? }
+        Syllable { text, beat? }
 ```
 
-Beats are counted by walking the syllables in order: for each syllable its empty beats
-before, then the syllable itself (one beat if `onBeat`), then its empty beats after. Beat 0 is
-the first beat of bar 1. Bars and beat positions are derived in
-[src/model/beats.ts](src/model/beats.ts); the continuous play-mode timeline (including
-off-beat syllables) in [src/model/timeline.ts](src/model/timeline.ts).
+- Beat 0 is the first beat of bar 1. On-beat syllables store their beat; beats increase
+  through the song. Beats without a syllable are rests / held notes.
+- The song length is `max(bars, what the syllables and chords need)`, see
+  [src/model/grid.ts](src/model/grid.ts).
+- Off-beat syllables are placed by [src/model/timeline.ts](src/model/timeline.ts): the rest of
+  an on-beat syllable's word follows right after it, other off-beat syllables are a pickup just
+  before the next beat (spread evenly within that beat).
 
-`chords` maps a beat reference to a chord symbol. The reference is the id of an on-beat syllable,
-or `<syllableId><n` / `<syllableId>>n` for its n:th empty beat before/after, so chords stay with
-the lyrics when beats are added or removed elsewhere (see [src/model/chords.ts](src/model/chords.ts)). Stored data is versioned (`version: 2`); older
-versions are migrated on load in [src/storage/songStorage.ts](src/storage/songStorage.ts).
+## Rewriting lyrics
+
+When the lyrics text changes, [src/model/resync.ts](src/model/resync.ts) transfers the sync:
+
+1. Lines are aligned with the previous lines (longest common subsequence). Unchanged lines keep
+   syllables (including manual splits) and beats.
+2. Changed lines take over the beats of the line they replace. Within the line, unchanged words
+   are kept and changed parts with the same syllable count copy the beats one to one.
+3. Otherwise the old beats are spread over the new syllables, preferring word starts (stressed
+   in Swedish), and the line is marked *check ✓* in the Beats tab.
+
+Chords and bars belong to the grid and are never touched by lyric edits.
 
 ## Languages
 

@@ -32,9 +32,9 @@ const isTextInput = (target: EventTarget | null) =>
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 export function PlayView({ song, onTempoChange }: Props) {
-  const { stanzas, timeSignature } = song;
-  // Only the lyrics/beats matter for the timeline, not tempo or title changes.
-  const timeline = useMemo(() => computeTimeline(song), [stanzas]);
+  const { stanzas, chords, bars: minBars, timeSignature } = song;
+  // Tempo or title changes must not rebuild the timeline.
+  const timeline = useMemo(() => computeTimeline(song), [stanzas, chords, minBars, timeSignature]);
   const beatsPerBar = Math.max(1, timeSignature.beatsPerBar);
   const startBeat = Math.min(0, Math.floor(timeline.syllables[0]?.beat ?? 0));
 

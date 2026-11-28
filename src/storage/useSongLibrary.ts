@@ -10,8 +10,7 @@ export function useSongLibrary() {
     saveSongs(songs);
   }, [songs]);
 
-  const addSong = useCallback(() => {
-    const song = createSong();
+  const addSong = useCallback((song: Song = createSong()) => {
     setSongs((prev) => [...prev, song]);
     return song;
   }, []);

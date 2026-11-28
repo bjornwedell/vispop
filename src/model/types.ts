@@ -9,21 +9,17 @@ export interface TimeSignature {
 }
 
 /**
- * Beats are counted by walking the syllables in order. For each syllable:
- * its empty beats before, then the syllable itself (taking one beat if onBeat),
- * then its empty beats after. Beat 0 is the first beat of bar 1.
- * Empty beats represent rests, held notes and pickups.
+ * The song is a grid of beats (0 = first beat of bar 1). Lyrics are placed on the grid:
+ * an on-beat syllable stores the beat it lands on, off-beat syllables lie between the
+ * on-beat syllables around them. Beats without a syllable are rests / held notes.
+ * Chords are stored per beat, independent of the lyrics.
  */
 export interface Syllable {
   id: string;
   /** Text including any attached punctuation, e.g. "hej," or "(sjun". */
   text: string;
-  /** True when the syllable lands on a beat. */
-  onBeat?: boolean;
-  /** Beats without a new syllable right before this syllable. */
-  emptyBeatsBefore?: number;
-  /** Beats without a new syllable right after this syllable (e.g. a held note). */
-  emptyBeatsAfter?: number;
+  /** Beat this syllable lands on. On-beat syllables have strictly increasing beats. */
+  beat?: number;
 }
 
 export interface Word {
@@ -35,6 +31,8 @@ export interface Word {
 export interface Line {
   id: string;
   words: Word[];
+  /** Set when beats were guessed from previous lyrics and should be checked by the user. */
+  review?: boolean;
 }
 
 /** A verse/chorus block; separated by blank lines in the pasted text. */
@@ -48,20 +46,20 @@ export interface Song {
   title: string;
   language: LanguageCode;
   timeSignature: TimeSignature;
+  /**
+   * Minimum song length in bars. The actual length also grows to fit all lyrics and
+   * chords; this is only raised/lowered by explicit bar edits (add/insert/delete bars).
+   */
+  bars: number;
+  /** Chord symbol per beat. */
+  chords: Record<number, string>;
+  /** Last used playback tempo in beats per minute. */
+  tempo?: number;
   /** The lyrics as pasted/typed by the user. */
   rawLyrics: string;
   /** The rawLyrics value that `stanzas` was generated from. */
   parsedFrom: string;
   stanzas: Stanza[];
-  /**
-   * Chord symbols keyed by the beat they start on (see BeatSlot.ref in chords.ts):
-   * an on-beat syllable ("<syllableId>") or one of its empty beats
-   * ("<syllableId><0" before, "<syllableId>>0" after). Chords therefore follow
-   * the lyrics when beats are added or removed elsewhere.
-   */
-  chords?: Record<string, string>;
-  /** Last used playback tempo in beats per minute. */
-  tempo?: number;
   createdAt: string;
   updatedAt: string;
 }
