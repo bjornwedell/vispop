@@ -17,6 +17,7 @@ import {
   setChord,
 } from '../model/chords';
 import { addBarAtEnd, beatsPerBar, deleteBars, insertBars } from '../model/grid';
+import { computeKeyChanges, DEFAULT_KEY, KEYS, keyAt, keyName, setKey } from '../model/music/key';
 import type { Song } from '../model/types';
 import styles from './ChordsView.module.css';
 
@@ -67,6 +68,11 @@ export function ChordsView({ song, onChange }: Props) {
       : null;
   const selectedBeat = selection?.type === 'beat' ? selection.beat : undefined;
   const barCount = selectedBars ? selectedBars.to - selectedBars.from + 1 : 0;
+  const keyBeat = selectedBeat ?? (selectedBars ? selectedBars.from * perBar : undefined);
+  const names = song.chordNames ?? 'sv';
+  const keyChanges = new Map(computeKeyChanges(song).map((c) => [c.beat, c.key]));
+  const inheritedKey =
+    keyBeat === undefined || keyBeat === 0 ? DEFAULT_KEY : keyAt(song, keyBeat - 1).id;
 
   const selectBeat = (beat: number | undefined) => {
     if (beat === undefined || beat < 0 || beat >= cells.length) {
@@ -207,6 +213,32 @@ export function ChordsView({ song, onChange }: Props) {
         <button type="button" className="button" onClick={() => onChange(addBarAtEnd)}>
           + Bar at end
         </button>
+        <span className={styles.divider} />
+        <label className={styles.keyPicker} title="Key from the selected beat (or bar) on">
+          Key
+          <select
+            className="input"
+            disabled={keyBeat === undefined}
+            value={keyBeat === undefined ? '' : (song.keys?.[keyBeat] ?? '')}
+            onChange={(e) =>
+              keyBeat !== undefined && onChange((s) => setKey(s, keyBeat, e.target.value || undefined))
+            }
+          >
+            <option value="">
+              {keyBeat === undefined ? 'Select a beat' : `${keyName(inheritedKey, names)} (no change)`}
+            </option>
+            {[false, true].map((minor) => (
+              <optgroup key={String(minor)} label={minor ? 'Minor' : 'Major'}>
+                {KEYS.filter((k) => k.minor === minor).map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {keyName(k.id, names)}
+                    {k.fifths === 0 ? '' : ` (${Math.abs(k.fifths)}${k.fifths > 0 ? '♯' : '♭'})`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
       </div>
 
       {cells.length === 0 && (
@@ -231,6 +263,7 @@ export function ChordsView({ song, onChange }: Props) {
               <div className={styles.beats}>
                 {barCells.map((cell) => {
                   const editing = selectedBeat === cell.beat;
+                  const keyChange = keyChanges.get(cell.beat);
                   return (
                     <div
                       key={cell.beat}
@@ -246,6 +279,11 @@ export function ChordsView({ song, onChange }: Props) {
                         }
                       }}
                     >
+                      {keyChange && (
+                        <span className={styles.keyBadge} title="Key">
+                          {keyName(keyChange.id, names)}
+                        </span>
+                      )}
                       <div className={styles.chord}>
                         {editing ? (
                           <input
@@ -256,12 +294,7 @@ export function ChordsView({ song, onChange }: Props) {
                             aria-label="Chord"
                             onChange={(e) => setDraft(e.target.value)}
                             onKeyDown={(e) => onInputKeyDown(e, cell.beat)}
-                            onBlur={() => {
-                              commitDraft();
-                              setSelection((prev) =>
-                                prev?.type === 'beat' && prev.beat === cell.beat ? null : prev,
-                              );
-                            }}
+                            onBlur={commitDraft}
                           />
                         ) : (
                           chordOf(cell.beat)

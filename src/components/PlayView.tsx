@@ -1,10 +1,14 @@
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addTap, bpmFromTaps, clampBpm, DEFAULT_BPM } from '../model/tempo';
+import { computeKeyChanges, keyName } from '../model/music/key';
+import { computeNoteTrack } from '../model/music/noteTrack';
 import { computeTimeline } from '../model/timeline';
 import type { Song } from '../model/types';
+import { StaffHeader, StaffLines, StaffNotes, type StaffKeyChange } from './NotesStaff';
 import styles from './PlayView.module.css';
 
 const ZOOM_KEY = 'vispop.playZoom';
+const NOTES_KEY = 'vispop.showNotes';
 /** Beats shown after the last beat before playback stops by itself. */
 const END_MARGIN_BEATS = 4;
 
@@ -32,9 +36,22 @@ const isTextInput = (target: EventTarget | null) =>
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 export function PlayView({ song, onTempoChange }: Props) {
-  const { stanzas, chords, bars: minBars, timeSignature } = song;
+  const { stanzas, chords, bars: minBars, timeSignature, chordNames, keys } = song;
   // Tempo or title changes must not rebuild the timeline.
   const timeline = useMemo(() => computeTimeline(song), [stanzas, chords, minBars, timeSignature]);
+  const noteTrack = useMemo(
+    () => computeNoteTrack(song),
+    [stanzas, chords, minBars, timeSignature, chordNames, keys],
+  );
+  const keyChanges = useMemo(() => computeKeyChanges(song), [keys]);
+  const staffKeyChanges: StaffKeyChange[] = keyChanges.slice(1).map((change, i) => ({
+    beat: change.beat,
+    fifths: change.key.fifths,
+    previousFifths: keyChanges[i].key.fifths,
+    name: keyName(change.key.id, chordNames),
+  }));
+  const [keyIndex, setKeyIndex] = useState(0);
+  const currentKey = (keyChanges[keyIndex] ?? keyChanges[0]).key;
   const beatsPerBar = Math.max(1, timeSignature.beatsPerBar);
   const startBeat = Math.min(0, Math.floor(timeline.syllables[0]?.beat ?? 0));
 
@@ -42,6 +59,8 @@ export function PlayView({ song, onTempoChange }: Props) {
   const [playing, setPlaying] = useState(false);
   const [pxPerBeat, setPxPerBeat] = useState(() => Number(localStorage.getItem(ZOOM_KEY)) || 160);
   const [tapCount, setTapCount] = useState(0);
+  const [showNotes, setShowNotes] = useState(() => localStorage.getItem(NOTES_KEY) !== 'false');
+  const notesVisible = showNotes && noteTrack.length > 0;
 
   const clock = useRef<Clock>({ playing: false, anchorBeat: startBeat, anchorTime: 0, bpm });
   const taps = useRef<number[]>([]);
@@ -131,6 +150,7 @@ export function PlayView({ song, onTempoChange }: Props) {
   useEffect(() => {
     let frame = 0;
     let active = -1;
+    let shownKey = -1;
     const endBeat = timeline.totalBeats + END_MARGIN_BEATS;
     const tick = () => {
       const now = performance.now();
@@ -152,6 +172,14 @@ export function PlayView({ song, onTempoChange }: Props) {
         const downbeat = c.playing && Math.floor(beat) % beatsPerBar === 0 && Math.floor(beat) >= 0;
         pointerRef.current.classList.toggle(styles.downbeat, downbeat);
       }
+      let keyAtPointer = 0;
+      keyChanges.forEach((change, i) => {
+        if (change.beat <= beat + 0.001) keyAtPointer = i;
+      });
+      if (keyAtPointer !== shownKey) {
+        shownKey = keyAtPointer;
+        setKeyIndex(keyAtPointer);
+      }
       let current = -1;
       for (let i = 0; i < timeline.syllables.length; i++) {
         if (timeline.syllables[i].beat <= beat + 0.001) current = i;
@@ -166,11 +194,16 @@ export function PlayView({ song, onTempoChange }: Props) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [timeline, beatsPerBar]);
+  }, [timeline, beatsPerBar, keyChanges]);
 
   const changeZoom = (value: number) => {
     setPxPerBeat(value);
     localStorage.setItem(ZOOM_KEY, String(value));
+  };
+
+  const changeShowNotes = (value: boolean) => {
+    setShowNotes(value);
+    localStorage.setItem(NOTES_KEY, String(value));
   };
 
   const toggleFullscreen = () => {
@@ -218,6 +251,14 @@ export function PlayView({ song, onTempoChange }: Props) {
             onChange={(e) => changeZoom(Number(e.target.value))}
           />
         </label>
+        <label className={styles.zoom} title="Show the chords as notes on a staff">
+          <input
+            type="checkbox"
+            checked={showNotes}
+            onChange={(e) => changeShowNotes(e.target.checked)}
+          />
+          Notes
+        </label>
         <div className={styles.buttons}>
           <button type="button" className="button" onClick={stop} disabled={!playing}>
             Stop
@@ -234,9 +275,21 @@ export function PlayView({ song, onTempoChange }: Props) {
       <div className={styles.status}>
         {playing ? 'Playing – click a syllable to re-sync' : 'Click a syllable to start playing from it'}
       </div>
-      <div className={styles.stage}>
+      <div className={`${styles.stage} ${notesVisible ? styles.withNotes : ''}`}>
+        {notesVisible && <StaffLines />}
         <div ref={pointerRef} className={styles.pointer} />
+        {notesVisible && (
+          <StaffHeader fifths={currentKey.fifths} name={keyName(currentKey.id, chordNames)} />
+        )}
         <div ref={trackRef} className={styles.track}>
+          {notesVisible && (
+            <StaffNotes
+              track={noteTrack}
+              keyChanges={staffKeyChanges}
+              pxPerBeat={pxPerBeat}
+              beatUnit={timeSignature.beatUnit}
+            />
+          )}
           {Array.from({ length: timeline.totalBeats - startBeat }, (_, i) => {
             const beat = startBeat + i;
             const isBarStart = beat >= 0 && beat % beatsPerBar === 0;

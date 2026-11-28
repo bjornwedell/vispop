@@ -25,13 +25,23 @@ pnpm run build
 4. **Chords** – a bar grid with one cell per beat. Click a beat and type a chord (C, Am, D#m7,
    Hm, G/H, N.C., …); Enter/Tab saves and moves on, an empty value removes it. Click bar numbers
    (shift-click to extend) to select bars, then Copy / Paste (⌘/Ctrl+C, ⌘/Ctrl+V) or Clear.
-   Insert / Delete bar and *+ Bar at end* change the song structure: lyrics and chords move
-   together.
+   Insert / Delete bar and *+ Bar at end* change the song structure: lyrics, chords and keys
+   move together. **Key** (toolbar) sets the key from the selected beat or bar on (major or
+   minor); the song is in C until the first key change, which is shown as a badge in the grid.
 5. **▶ Play** – the song scrolls right to left past a fixed pointer that pulses on every beat
    (white on the first beat of a bar). Nothing moves until you click a syllable; clicking a
    syllable (at any time) makes it the current position and keeps scrolling at the set tempo.
    Tap **space** on the beat to set the tempo (each tap also snaps to the nearest beat), or use
    the −/+ buttons. **Esc** stops. Chords are shown above the lyrics.
+   With **Notes** on, a treble staff below the lyrics shows the latest chord as notes on every
+   beat (a quarter note per beat in x/4, an eighth in x/8). Voicings use smooth voice leading
+   (the inversion closest to the previous chord), a slash chord's bass is the lowest note, and
+   accidentals follow notation rules per bar relative to the key signature. The current key
+   signature and key name are shown by the clef; key changes appear where they happen. See
+   [src/model/music/](src/model/music/).
+
+The song setting **Chord names** decides how B/H are read: *Swedish* (default) where H = B and
+B = B♭, or *International* where B = B and B♭ = B♭.
 
 *Duplicate* copies a song, e.g. to write new lyrics over the same music.
 
@@ -49,8 +59,9 @@ The song is a **beat grid**; lyrics and chords are placed on it independently. S
 [src/model/types.ts](src/model/types.ts).
 
 ```
-Song { title, language, timeSignature { beatsPerBar, beatUnit }, bars, chords, tempo?, rawLyrics, stanzas[] }
+Song { title, language, timeSignature { beatsPerBar, beatUnit }, bars, chords, keys?, chordNames?, tempo?, rawLyrics, stanzas[] }
   chords: { [beat]: "Am" }
+  keys:   { [beat]: "G" | "Em" | "Bb" … }   (international names; C until the first change)
   Stanza { lines[] }
     Line { words[], review? }
       Word { syllables[] }

@@ -29,20 +29,39 @@ export function totalBars(song: Song): number {
 
 export const totalBeats = (song: Song) => totalBars(song) * beatsPerBar(song);
 
-/** Moves every syllable beat and chord at or after `fromBeat` by `delta` beats. */
+/** Moves the per-beat entries at or after `fromBeat`; entries in [fromBeat, removeUntil) are dropped. */
+function shiftRecord(
+  record: Record<number, string>,
+  fromBeat: number,
+  delta: number,
+  removeUntil: number,
+): { shifted: Record<number, string>; lastRemoved?: string } {
+  const shifted: Record<number, string> = {};
+  let lastRemoved: [number, string] | undefined;
+  for (const [key, value] of Object.entries(record)) {
+    const beat = Number(key);
+    if (beat < fromBeat) shifted[beat] = value;
+    else if (beat >= removeUntil) shifted[beat + delta] = value;
+    else if (!lastRemoved || beat > lastRemoved[0]) lastRemoved = [beat, value];
+  }
+  return { shifted, lastRemoved: lastRemoved?.[1] };
+}
+
+/**
+ * Moves every syllable beat, chord and key change at or after `fromBeat` by `delta` beats.
+ * Content on beats in [fromBeat, removeUntil) is removed; a removed key change still applies
+ * after the removed beats.
+ */
 function shiftFrom(song: Song, fromBeat: number, delta: number, removeUntil = fromBeat): Song {
   const changes = new Map<string, number | undefined>();
   for (const s of allSyllables(song)) {
     if (s.beat === undefined || s.beat < fromBeat) continue;
     changes.set(s.id, s.beat < removeUntil ? undefined : s.beat + delta);
   }
-  const chords: Record<number, string> = {};
-  for (const [key, chord] of Object.entries(song.chords)) {
-    const beat = Number(key);
-    if (beat < fromBeat) chords[beat] = chord;
-    else if (beat >= removeUntil) chords[beat + delta] = chord;
-  }
-  return { ...setBeats(song, changes), chords };
+  const chords = shiftRecord(song.chords, fromBeat, delta, removeUntil).shifted;
+  const keys = shiftRecord(song.keys ?? {}, fromBeat, delta, removeUntil);
+  if (keys.lastRemoved && keys.shifted[fromBeat] === undefined) keys.shifted[fromBeat] = keys.lastRemoved;
+  return { ...setBeats(song, changes), chords, keys: keys.shifted };
 }
 
 /** Inserts empty bars before `atBar`; everything from there moves later. */

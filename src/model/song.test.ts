@@ -9,6 +9,7 @@ import {
   toggleSyllableBoundary,
 } from './song';
 import { beatsOf, songWith, sync, syllables } from './testUtils';
+import type { Song } from './types';
 
 describe('parsing', () => {
   it('splits stanzas on blank lines and words into syllables', () => {
@@ -114,5 +115,14 @@ describe('bar grid', () => {
     expect(beatsOf(song)).toEqual([1, null, 5]);
     expect(song.chords).toEqual({ 0: 'C', 4: 'F' });
     expect(totalBars(song)).toBe(2);
+  });
+
+  it('moves key changes with the bars and keeps a deleted key change in effect', () => {
+    let song: Song = { ...sync(songWith('a b c'), [1, 5, 9]), keys: { 4: 'G', 8: 'D' } };
+    expect(insertBars(song, 1).keys).toEqual({ 8: 'G', 12: 'D' });
+    song = deleteBars(song, 1, 1);
+    expect(song.keys).toEqual({ 4: 'D' });
+    song = { ...song, keys: { 5: 'G' } };
+    expect(deleteBars(song, 1, 1).keys).toEqual({ 4: 'G' });
   });
 });

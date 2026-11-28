@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import { createSong } from '../song';
+import type { ChordNames, Song } from '../types';
+import { parseChord } from './chord';
+import {
+  computeKeyChanges,
+  keyAt,
+  keyName,
+  setKey,
+  signatureAccidentals,
+  signatureSteps,
+} from './key';
+import { computeNoteTrack } from './noteTrack';
+import type { Note, Spelling } from './notes';
+import { voiceChord } from './voicing';
+
+const name = (p: Spelling) =>
+  'CDEFGAB'[p.letter] + (p.accidental > 0 ? '#' : 'b').repeat(Math.abs(p.accidental));
+const withOctave = (n: Note) => `${name(n)}${Math.floor(n.step / 7)}`;
+const tones = (symbol: string, names: ChordNames = 'sv') =>
+  parseChord(symbol, names)?.tones.map(name).join(' ');
+
+describe('parseChord', () => {
+  it.each([
+    ['C', 'C E G'],
+    ['Cm', 'C Eb G'],
+    ['D#', 'D# F## A#'],
+    ['D#m7', 'D# F# A# C#'],
+    ['Ebm', 'Eb Gb Bb'],
+    ['Cmaj7', 'C E G B'],
+    ['CΔ7', 'C E G B'],
+    ['Cm(maj7)', 'C Eb G B'],
+    ['C7', 'C E G Bb'],
+    ['Cdim', 'C Eb Gb'],
+    ['Cdim7', 'C Eb Gb Bbb'],
+    ['Cø', 'C Eb Gb Bb'],
+    ['Caug', 'C E G#'],
+    ['C+', 'C E G#'],
+    ['Csus4', 'C F G'],
+    ['Csus2', 'C D G'],
+    ['C7sus4', 'C F G Bb'],
+    ['C5', 'C G'],
+    ['C6', 'C E G A'],
+    ['Cm6', 'C Eb G A'],
+    ['Cadd9', 'C E G D'],
+    ['C9', 'C E G Bb D'],
+    ['C7b9', 'C E G Bb Db'],
+    ['C7#9', 'C E G Bb D#'],
+    ['C13', 'C E Bb D A'],
+    ['Hm7b5', 'B D F A'],
+  ])('%s -> %s', (symbol, expected) => {
+    expect(tones(symbol)).toBe(expected);
+  });
+
+  it('reads B and H the Swedish way by default', () => {
+    expect(tones('B')).toBe('Bb D F');
+    expect(tones('Bb')).toBe('Bb D F');
+    expect(tones('H')).toBe('B D# F#');
+    expect(tones('B', 'intl')).toBe('B D# F#');
+    expect(tones('Bb', 'intl')).toBe('Bb D F');
+  });
+
+  it('reads the bass of slash chords', () => {
+    const chord = parseChord('G/H');
+    expect(chord?.tones.map(name)).toEqual(['G', 'B', 'D']);
+    expect(chord?.bass && name(chord.bass)).toBe('B');
+  });
+
+  it('returns null for N.C. and non-chords', () => {
+    expect(parseChord('N.C.')).toBeNull();
+    expect(parseChord('X')).toBeNull();
+  });
+});
+
+describe('voiceChord', () => {
+  const voice = (symbols: string[]) => {
+    let previous: Note[] | null = null;
+    return symbols.map((symbol) => {
+      const chord = parseChord(symbol);
+      if (!chord) throw new Error(symbol);
+      previous = voiceChord(chord, previous);
+      return previous.map(withOctave).join(' ');
+    });
+  };
+
+  it('starts in root position and then moves the voices as little as possible', () => {
+    expect(voice(['C', 'F', 'G', 'C'])).toEqual(['C4 E4 G4', 'C4 F4 A4', 'B3 D4 G4', 'C4 E4 G4']);
+  });
+
+  it('puts the bass of a slash chord at the bottom', () => {
+    expect(voice(['C/E'])).toEqual(['E4 G4 C5']);
+    expect(voice(['C/D'])).toEqual(['D3 C4 E4 G4']);
+  });
+});
+
+describe('computeNoteTrack', () => {
+  const song = (chords: Record<number, string>): Song => ({
+    ...createSong(),
+    timeSignature: { beatsPerBar: 2, beatUnit: 4 },
+    bars: 3,
+    chords,
+  });
+
+  it('repeats the latest chord on every beat, nothing before it or after N.C.', () => {
+    const track = computeNoteTrack(song({ 1: 'C', 2: 'D', 3: 'N.C.', 4: 'Cm' }));
+    expect(track.map((b) => [b.beat, b.notes.map(withOctave).join(' ')])).toEqual([
+      [1, 'C4 E4 G4'],
+      [2, 'D4 F#4 A4'],
+      [4, 'C4 Eb4 G4'],
+      [5, 'C4 Eb4 G4'],
+    ]);
+  });
+
+  it('shows accidentals once per bar and naturals when needed', () => {
+    const track = computeNoteTrack(song({ 0: 'Cm', 1: 'C', 2: 'C', 3: 'Cm' }));
+    const signs = track.map((b) => b.notes.map((n) => n.sign ?? '-').join(' '));
+    // Bars: [Cm C] [C Cm] [Cm Cm] – the flat is needed again in each new bar.
+    expect(signs).toEqual(['- -1 -', '- 0 -', '- - -', '- -1 -', '- -1 -', '- - -']);
+  });
+});
+
+describe('keys', () => {
+  const song = (): Song => ({
+    ...createSong(),
+    timeSignature: { beatsPerBar: 2, beatUnit: 4 },
+    bars: 3,
+  });
+
+  it('knows the key signatures', () => {
+    expect(signatureAccidentals(1)).toEqual([0, 0, 0, 1, 0, 0, 0]); // G: F#
+    expect(signatureAccidentals(-3)).toEqual([0, 0, -1, 0, 0, -1, -1]); // Eb: Bb Eb Ab
+    expect(signatureSteps(2)).toEqual([38, 35]); // D: F#5, C#5
+    expect(signatureSteps(-1)).toEqual([34]); // F: Bb4
+  });
+
+  it('is C until the first key change and only lists real changes', () => {
+    let s = setKey(song(), 4, 'G');
+    s = setKey(s, 2, 'Em');
+    expect(keyAt(s, 0).id).toBe('C');
+    expect(keyAt(s, 3).id).toBe('Em');
+    expect(computeKeyChanges(s).map((c) => [c.beat, c.key.id])).toEqual([
+      [0, 'C'],
+      [2, 'Em'],
+      [4, 'G'],
+    ]);
+  });
+
+  it('removes a key change that is the same as the key before it', () => {
+    let s = setKey(song(), 2, 'G');
+    s = setKey(s, 4, 'G');
+    expect(s.keys).toEqual({ 2: 'G' });
+    expect(setKey(s, 2, 'C').keys).toEqual({});
+  });
+
+  it('names keys the Swedish way by default', () => {
+    expect([keyName('Bb'), keyName('B'), keyName('Bbm'), keyName('Ebm')]).toEqual(['B', 'H', 'Bm', 'Ebm']);
+    expect(keyName('Bb', 'intl')).toBe('Bb');
+  });
+
+  it('shows accidentals relative to the key signature', () => {
+    const track = computeNoteTrack({ ...setKey(song(), 2, 'G'), chords: { 0: 'D', 2: 'D', 4: 'F' } });
+    const signs = track.map((b) => b.notes.map((n) => n.sign ?? '-').join(' '));
+    // C major: F# needs a sharp. G major (from beat 2): F# is in the key, F needs a natural.
+    expect(signs).toEqual(['- 1 -', '- - -', '- - -', '- - -', '- 0 -', '- - -']);
+  });
+});

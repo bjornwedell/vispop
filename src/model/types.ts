@@ -1,6 +1,9 @@
 /** BCP 47-ish language code used to pick a syllabifier, e.g. "sv". */
 export type LanguageCode = string;
 
+/** How chord roots are read: Swedish H = B natural and B = B♭, or international B / B♭. */
+export type ChordNames = 'sv' | 'intl';
+
 export interface TimeSignature {
   /** Beats per bar (the upper number): 3 in 3/4, 6 in 6/8. */
   beatsPerBar: number;
@@ -53,6 +56,10 @@ export interface Song {
   bars: number;
   /** Chord symbol per beat. */
   chords: Record<number, string>;
+  /** Key changes per beat (international names, e.g. "G", "Bb", "F#m"); C until the first. */
+  keys?: Record<number, string>;
+  /** How chord symbols are read (default Swedish). */
+  chordNames?: ChordNames;
   /** Last used playback tempo in beats per minute. */
   tempo?: number;
   /** The lyrics as pasted/typed by the user. */

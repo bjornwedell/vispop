@@ -1,0 +1,228 @@
+import { signatureSteps } from '../model/music/key';
+import type { BeatNotes, StaffNote } from '../model/music/noteTrack';
+import styles from './PlayView.module.css';
+
+/** Staff geometry in stage pixels: line gap and the y of the bottom line (E4). */
+export const STAFF_GAP = 10;
+export const STAFF_BOTTOM = 248;
+const STAFF_TOP = STAFF_BOTTOM - 4 * STAFF_GAP;
+const STEP = STAFF_GAP / 2;
+const E4 = 30;
+const B4 = 34;
+const RX = 6;
+const RY = 4.3;
+const STEM = 3.5 * STAFF_GAP;
+/** Notes are drawn slightly right of the beat so they start where the syllable starts. */
+const OFFSET = RX + 1;
+
+const y = (step: number) => STAFF_BOTTOM - (step - E4) * STEP;
+
+const SIGNS: Record<number, string> = { [-2]: '𝄫', [-1]: '♭', 0: '♮', 1: '♯', 2: '𝄪' };
+
+const SIGNATURE_SPACING = 8;
+
+/** Key signature symbols starting at x (naturals cancel `cancel` when changing to C/Am). */
+function Signature({ x, fifths, cancel = 0 }: { x: number; fifths: number; cancel?: number }) {
+  const naturals = fifths === 0 ? signatureSteps(cancel) : [];
+  const steps = fifths === 0 ? naturals : signatureSteps(fifths);
+  const glyph = fifths === 0 ? '♮' : fifths > 0 ? '♯' : '♭';
+  return (
+    <>
+      {steps.map((step, i) => (
+        <text
+          key={`${step}-${i}`}
+          className={styles.signature}
+          x={x + i * SIGNATURE_SPACING}
+          y={y(step) + 5}
+        >
+          {glyph}
+        </text>
+      ))}
+    </>
+  );
+}
+
+const signatureWidth = (fifths: number, cancel = 0) =>
+  Math.abs(fifths === 0 ? cancel : fifths) * SIGNATURE_SPACING;
+
+/** The five staff lines; they stay in place while the notes scroll. */
+export function StaffLines() {
+  return (
+    <svg className={styles.staff} aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <line key={i} x1="0" x2="100%" y1={y(E4 + 2 * i)} y2={y(E4 + 2 * i)} />
+      ))}
+    </svg>
+  );
+}
+
+/** Clef, current key signature and key name at the left edge, drawn over the scrolling notes. */
+export function StaffHeader({ fifths, name }: { fifths: number; name: string }) {
+  const width = 44 + signatureWidth(fifths) + 10;
+  return (
+    <svg className={styles.staffHeader} width={width} aria-hidden="true">
+      <defs>
+        <linearGradient id="staff-header-fade" x1="0" x2="1">
+          <stop offset="80%" stopColor="#090d16" stopOpacity="0.95" />
+          <stop offset="100%" stopColor="#090d16" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <rect
+        x="0"
+        y={STAFF_TOP - 40}
+        width={width}
+        height={4 * STAFF_GAP + 80}
+        fill="url(#staff-header-fade)"
+      />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <line key={i} className={styles.headerLine} x1="0" x2={width} y1={y(E4 + 2 * i)} y2={y(E4 + 2 * i)} />
+      ))}
+      <text className={styles.clef} x="6" y={y(E4) + 12}>
+        𝄞
+      </text>
+      <Signature x={40} fifths={fifths} />
+      <text className={styles.keyName} x="6" y={STAFF_TOP - 22}>
+        {name}
+      </text>
+    </svg>
+  );
+}
+
+interface ChordProps {
+  x: number;
+  notes: StaffNote[];
+  beatUnit: number;
+}
+
+function StaffChord({ x, notes, beatUnit }: ChordProps) {
+  const steps = notes.map((n) => n.step);
+  const low = Math.min(...steps);
+  const high = Math.max(...steps);
+  const stemUp = (low + high) / 2 < B4;
+  const hollow = beatUnit <= 2;
+  const flags = beatUnit >= 16 ? 2 : beatUnit === 8 ? 1 : 0;
+
+  // Seconds can't share a column: every other note of a cluster moves to the other side.
+  const sorted = [...notes].sort((a, b) => (stemUp ? a.step - b.step : b.step - a.step));
+  const heads = sorted.map((note) => ({ note, dx: 0 }));
+  heads.forEach((head, i) => {
+    const previous = heads[i - 1];
+    if (previous && Math.abs(head.note.step - previous.note.step) === 1 && previous.dx === 0) {
+      head.dx = stemUp ? 2 * RX : -2 * RX;
+    }
+  });
+
+  // Accidentals stack in columns to the left so they don't collide.
+  const columns: number[][] = [];
+  const accidentals = [...notes]
+    .filter((n) => n.sign !== undefined)
+    .sort((a, b) => b.step - a.step)
+    .map((note) => {
+      let column = 0;
+      while (columns[column]?.some((step) => Math.abs(step - note.step) < 6)) column++;
+      (columns[column] ??= []).push(note.step);
+      return { note, column };
+    });
+  const leftmost = Math.min(0, ...heads.map((h) => h.dx));
+
+  const cx = x + OFFSET;
+  const stemX = stemUp ? cx + RX - 0.7 : cx - RX + 0.7;
+  const stemFrom = stemUp ? y(low) : y(high);
+  const stemTo = stemUp ? y(high) - STEM : y(low) + STEM;
+
+  return (
+    <g>
+      {heads.map(({ note, dx }) => {
+        const ledgers: number[] = [];
+        for (let s = E4 - 2; s >= note.step; s -= 2) ledgers.push(s);
+        for (let s = E4 + 10; s <= note.step; s += 2) ledgers.push(s);
+        return ledgers.map((s) => (
+          <line
+            key={`${note.step}-${s}`}
+            className={styles.ledger}
+            x1={cx + dx - RX - 3}
+            x2={cx + dx + RX + 3}
+            y1={y(s)}
+            y2={y(s)}
+          />
+        ));
+      })}
+      {heads.map(({ note, dx }) => (
+        <ellipse
+          key={note.step}
+          className={hollow ? styles.hollowHead : styles.head}
+          cx={cx + dx}
+          cy={y(note.step)}
+          rx={RX}
+          ry={RY}
+          transform={`rotate(-20 ${cx + dx} ${y(note.step)})`}
+        />
+      ))}
+      {beatUnit > 1 && <line className={styles.stem} x1={stemX} x2={stemX} y1={stemFrom} y2={stemTo} />}
+      {Array.from({ length: flags }, (_, i) => {
+        const start = stemTo + (stemUp ? i * 7 : -i * 7);
+        const dir = stemUp ? 1 : -1;
+        return (
+          <path
+            key={i}
+            className={styles.flag}
+            d={`M ${stemX} ${start} q 9 ${6 * dir} 7 ${18 * dir}`}
+          />
+        );
+      })}
+      {accidentals.map(({ note, column }) => (
+        <text
+          key={note.step}
+          className={styles.accidental}
+          x={cx + leftmost - RX - 3 - column * 9}
+          y={y(note.step) + 5}
+        >
+          {SIGNS[note.sign ?? 0]}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+export interface StaffKeyChange {
+  beat: number;
+  fifths: number;
+  previousFifths: number;
+  name: string;
+}
+
+interface NotesProps {
+  track: BeatNotes[];
+  keyChanges: StaffKeyChange[];
+  pxPerBeat: number;
+  beatUnit: number;
+}
+
+/** All chords and key changes of the song, positioned on the scrolling track. */
+export function StaffNotes({ track, keyChanges, pxPerBeat, beatUnit }: NotesProps) {
+  const lastBeat = Math.max(track[track.length - 1]?.beat ?? 0, keyChanges[keyChanges.length - 1]?.beat ?? 0);
+  return (
+    <svg className={styles.staffNotes} width={(lastBeat + 2) * pxPerBeat} aria-hidden="true">
+      {keyChanges.map((change) => {
+        // The new signature sits just left of the beat, before any accidentals of its chord.
+        // Relative keys (D -> Hm) share the signature, so only the name is shown.
+        const sameSignature = change.fifths === change.previousFifths;
+        const width = sameSignature ? 0 : signatureWidth(change.fifths, change.previousFifths);
+        const x = change.beat * pxPerBeat - 12 - width;
+        return (
+          <g key={`key-${change.beat}`}>
+            {!sameSignature && (
+              <Signature x={x} fifths={change.fifths} cancel={change.previousFifths} />
+            )}
+            <text className={styles.keyName} x={x} y={STAFF_TOP - 22}>
+              {change.name}
+            </text>
+          </g>
+        );
+      })}
+      {track.map(({ beat, notes }) => (
+        <StaffChord key={beat} x={beat * pxPerBeat} notes={notes} beatUnit={beatUnit} />
+      ))}
+    </svg>
+  );
+}

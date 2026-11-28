@@ -100,6 +100,20 @@ export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
             ))}
           </select>
         </label>
+        <label className={styles.field}>
+          <span className={styles.label}>Chord names</span>
+          <select
+            className="input"
+            value={song.chordNames ?? 'sv'}
+            title="How B and H in chord symbols are read"
+            onChange={(e) =>
+              onChange((s) => ({ ...s, chordNames: e.target.value as Song['chordNames'] }))
+            }
+          >
+            <option value="sv">Swedish (H, B = B♭)</option>
+            <option value="intl">International (B, B♭)</option>
+          </select>
+        </label>
         <TimeSignatureInput
           value={song.timeSignature}
           onChange={(timeSignature) => onChange((s) => ({ ...s, timeSignature }))}

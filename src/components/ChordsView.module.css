@@ -65,8 +65,29 @@
 }
 
 .beat {
+  position: relative;
   border-radius: 6px;
   cursor: pointer;
+}
+
+.keyBadge {
+  position: absolute;
+  top: -1.25rem;
+  right: 0.25rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--text-muted);
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: var(--bg);
+  font-size: 0.7rem;
+  line-height: 1.05rem;
+}
+
+.keyPicker {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-muted);
 }
 
 .beat:hover {

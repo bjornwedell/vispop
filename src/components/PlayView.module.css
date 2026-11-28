@@ -201,3 +201,104 @@
 .empty {
   color: var(--text-muted);
 }
+
+/* Layout with the notes staff below the lyrics (staff geometry: NotesStaff.tsx) */
+
+.withNotes {
+  height: 330px;
+}
+
+.withNotes .chord {
+  top: 34px;
+}
+
+.withNotes .syllable {
+  top: 112px;
+}
+
+.withNotes .beatTick {
+  top: 152px;
+  bottom: auto;
+}
+
+.staff,
+.staffNotes,
+.staffHeader {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.staff {
+  width: 100%;
+}
+
+.staffHeader {
+  z-index: 1;
+}
+
+.headerLine {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.signature {
+  fill: var(--text);
+  font-family: 'Noto Music', 'Bravura', 'Apple Symbols', 'Segoe UI Symbol', serif;
+  font-size: 18px;
+}
+
+.keyName {
+  fill: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.staff line {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.clef {
+  fill: var(--text-muted);
+  font-family: 'Noto Music', 'Bravura', 'Apple Symbols', 'Segoe UI Symbol', serif;
+  font-size: 62px;
+}
+
+.staffNotes {
+  color: var(--text);
+}
+
+.head {
+  fill: currentColor;
+}
+
+.hollowHead {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.stem,
+.ledger {
+  stroke: currentColor;
+  stroke-width: 1.3;
+}
+
+.flag {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.accidental {
+  fill: currentColor;
+  font-family: 'Noto Music', 'Bravura', 'Apple Symbols', 'Segoe UI Symbol', serif;
+  font-size: 16px;
+  text-anchor: end;
+}
