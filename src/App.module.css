@@ -1,0 +1,34 @@
+.app {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  padding: 1rem;
+  border-right: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.logo {
+  margin: 0 0 1rem;
+  font-size: 1.4rem;
+  letter-spacing: 0.04em;
+}
+
+.logo span {
+  color: var(--accent);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: 1.5rem 2rem;
+}
+
+.empty {
+  margin-top: 20vh;
+  text-align: center;
+  color: var(--text-muted);
+}

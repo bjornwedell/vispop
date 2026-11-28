@@ -1,0 +1,279 @@
+import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { addTap, bpmFromTaps, clampBpm, DEFAULT_BPM } from '../model/tempo';
+import { computeTimeline } from '../model/timeline';
+import type { Song } from '../model/types';
+import styles from './PlayView.module.css';
+
+const ZOOM_KEY = 'vispop.playZoom';
+/** Beats shown after the last beat before playback stops by itself. */
+const END_MARGIN_BEATS = 4;
+
+interface Props {
+  song: Song;
+  onTempoChange: (bpm: number) => void;
+}
+
+interface Clock {
+  playing: boolean;
+  /** Beat position at anchorTime. */
+  anchorBeat: number;
+  /** performance.now() timestamp in ms. */
+  anchorTime: number;
+  bpm: number;
+}
+
+function beatAt(clock: Clock, time: number): number {
+  if (!clock.playing) return clock.anchorBeat;
+  return clock.anchorBeat + ((time - clock.anchorTime) * clock.bpm) / 60000;
+}
+
+const isTextInput = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+export function PlayView({ song, onTempoChange }: Props) {
+  const { stanzas, timeSignature } = song;
+  // Only the lyrics/beats matter for the timeline, not tempo or title changes.
+  const timeline = useMemo(() => computeTimeline(song), [stanzas]);
+  const beatsPerBar = Math.max(1, timeSignature.beatsPerBar);
+  const startBeat = Math.min(0, Math.floor(timeline.syllables[0]?.beat ?? 0));
+
+  const [bpm, setBpm] = useState(song.tempo ?? DEFAULT_BPM);
+  const [playing, setPlaying] = useState(false);
+  const [pxPerBeat, setPxPerBeat] = useState(() => Number(localStorage.getItem(ZOOM_KEY)) || 160);
+  const [tapCount, setTapCount] = useState(0);
+
+  const clock = useRef<Clock>({ playing: false, anchorBeat: startBeat, anchorTime: 0, bpm });
+  const taps = useRef<number[]>([]);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const pointerRef = useRef<HTMLDivElement>(null);
+  const syllableRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const pxPerBeatRef = useRef(pxPerBeat);
+  pxPerBeatRef.current = pxPerBeat;
+
+  /** Moves the clock to `beat` at `time` (keeps running if playing). */
+  const anchor = (beat: number, time: number) => {
+    clock.current.anchorBeat = beat;
+    clock.current.anchorTime = time;
+  };
+
+  const changeBpm = useCallback(
+    (next: number) => {
+      const value = clampBpm(next);
+      const now = performance.now();
+      anchor(beatAt(clock.current, now), now);
+      clock.current.bpm = value;
+      setBpm(value);
+      onTempoChange(value);
+    },
+    [onTempoChange],
+  );
+
+  const stop = useCallback(() => {
+    const now = performance.now();
+    anchor(beatAt(clock.current, now), now);
+    clock.current.playing = false;
+    setPlaying(false);
+  }, []);
+
+  const restart = () => {
+    clock.current.playing = false;
+    anchor(startBeat, performance.now());
+    setPlaying(false);
+  };
+
+  const jumpTo = (beat: number, event: PointerEvent) => {
+    // Use the event time, not "now", so the sync is as close to the actual click as possible.
+    anchor(beat, event.timeStamp);
+    clock.current.playing = true;
+    setPlaying(true);
+  };
+
+  // Tap tempo with the space bar; every tap also snaps the song to the nearest beat.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTextInput(e.target)) return;
+      if (e.code === 'Escape') {
+        stop();
+        return;
+      }
+      if (e.code !== 'Space') return;
+      e.preventDefault();
+      if (e.repeat) return;
+      const time = e.timeStamp;
+      taps.current = addTap(taps.current, time);
+      setTapCount(taps.current.length);
+      const tapped = bpmFromTaps(taps.current);
+      const c = clock.current;
+      if (c.playing) {
+        anchor(Math.round(beatAt(c, time)), time);
+      }
+      if (tapped !== undefined) {
+        c.bpm = tapped;
+        setBpm(tapped);
+        onTempoChange(tapped);
+      }
+    };
+    // Stop space from also "clicking" a focused button.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !isTextInput(e.target)) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [onTempoChange, stop]);
+
+  // Animation loop: scroll the track, pulse the pointer on beats, highlight the current syllable.
+  useEffect(() => {
+    let frame = 0;
+    let active = -1;
+    const endBeat = timeline.totalBeats + END_MARGIN_BEATS;
+    const tick = () => {
+      const now = performance.now();
+      const c = clock.current;
+      let beat = beatAt(c, now);
+      if (c.playing && beat > endBeat) {
+        anchor(endBeat, now);
+        c.playing = false;
+        setPlaying(false);
+        beat = endBeat;
+      }
+      if (trackRef.current) {
+        trackRef.current.style.transform = `translateX(${-beat * pxPerBeatRef.current}px)`;
+      }
+      if (pointerRef.current) {
+        const phase = beat - Math.floor(beat);
+        const pulse = c.playing ? Math.max(0, 1 - phase / 0.3) : 0;
+        pointerRef.current.style.setProperty('--pulse', pulse.toFixed(3));
+        const downbeat = c.playing && Math.floor(beat) % beatsPerBar === 0 && Math.floor(beat) >= 0;
+        pointerRef.current.classList.toggle(styles.downbeat, downbeat);
+      }
+      let current = -1;
+      for (let i = 0; i < timeline.syllables.length; i++) {
+        if (timeline.syllables[i].beat <= beat + 0.001) current = i;
+        else break;
+      }
+      if (current !== active) {
+        syllableRefs.current[active]?.classList.remove(styles.current);
+        syllableRefs.current[current]?.classList.add(styles.current);
+        active = current;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [timeline, beatsPerBar]);
+
+  const changeZoom = (value: number) => {
+    setPxPerBeat(value);
+    localStorage.setItem(ZOOM_KEY, String(value));
+  };
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else wrapperRef.current?.requestFullscreen();
+  };
+
+  if (timeline.totalBeats === 0) {
+    return <p className={styles.empty}>Mark some syllables as beats in the Beats tab first.</p>;
+  }
+
+  const bars = Math.ceil(timeline.totalBeats / beatsPerBar);
+
+  return (
+    <div ref={wrapperRef} className={styles.wrapper}>
+      <div className={styles.controls}>
+        <div className={styles.tempo}>
+          <button type="button" className="button" onClick={() => changeBpm(bpm - 5)}>
+            −5
+          </button>
+          <button type="button" className="button" onClick={() => changeBpm(bpm - 1)}>
+            −1
+          </button>
+          <span className={styles.bpm}>
+            {bpm} <small>BPM</small>
+          </span>
+          <button type="button" className="button" onClick={() => changeBpm(bpm + 1)}>
+            +1
+          </button>
+          <button type="button" className="button" onClick={() => changeBpm(bpm + 5)}>
+            +5
+          </button>
+        </div>
+        <span className={styles.hint}>
+          {tapCount > 0 ? `Tap ${tapCount}` : 'Tap space to set tempo'}
+        </span>
+        <label className={styles.zoom}>
+          Zoom
+          <input
+            type="range"
+            min={60}
+            max={400}
+            step={10}
+            value={pxPerBeat}
+            onChange={(e) => changeZoom(Number(e.target.value))}
+          />
+        </label>
+        <div className={styles.buttons}>
+          <button type="button" className="button" onClick={stop} disabled={!playing}>
+            Stop
+          </button>
+          <button type="button" className="button" onClick={restart}>
+            Restart
+          </button>
+          <button type="button" className="button" onClick={toggleFullscreen}>
+            Fullscreen
+          </button>
+        </div>
+      </div>
+
+      <div className={styles.status}>
+        {playing ? 'Playing – click a syllable to re-sync' : 'Click a syllable to start playing from it'}
+      </div>
+      <div className={styles.stage}>
+        <div ref={pointerRef} className={styles.pointer} />
+        <div ref={trackRef} className={styles.track}>
+          {Array.from({ length: timeline.totalBeats - startBeat }, (_, i) => {
+            const beat = startBeat + i;
+            const isBarStart = beat >= 0 && beat % beatsPerBar === 0;
+            return (
+              <span
+                key={beat}
+                className={isBarStart ? styles.barLine : styles.beatTick}
+                style={{ left: beat * pxPerBeat }}
+              >
+                {isBarStart && <span className={styles.barNumber}>{beat / beatsPerBar + 1}</span>}
+              </span>
+            );
+          })}
+          <span className={styles.barLine} style={{ left: bars * beatsPerBar * pxPerBeat }} />
+          {timeline.chords.map((c) => (
+            <span key={`chord-${c.beat}`} className={styles.chord} style={{ left: c.beat * pxPerBeat }}>
+              {c.chord}
+            </span>
+          ))}
+          {timeline.syllables.map((s, i) => (
+            <button
+              key={s.id}
+              ref={(el) => {
+                syllableRefs.current[i] = el;
+              }}
+              type="button"
+              className={`${styles.syllable} ${s.onBeat ? styles.onBeat : ''} ${
+                s.lineStart ? styles.lineStart : ''
+              }`}
+              style={{ left: s.beat * pxPerBeat }}
+              onPointerDown={(e) => jumpTo(s.beat, e)}
+            >
+              {s.displayText}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
