@@ -40,8 +40,11 @@ export type Clef = 'treble' | 'bass';
 const NOTE_SHIFT: Record<Clef, number> = { treble: 0, bass: 12 };
 const SIGNATURE_SHIFT: Record<Clef, number> = { treble: 0, bass: -2 };
 const CLEF_GLYPH: Record<Clef, string> = { treble: '𝄞', bass: '𝄢' };
+/** The G clef reaches above and below the staff, so it is drawn larger than the F clef. */
+const CLEF_FONT_SIZE: Record<Clef, number> = { treble: 9.5 * STAFF_GAP, bass: CLEF_SIZE };
 const CLEF_Y: Record<Clef, number> = {
-  treble: y(E4) + 0.2 * CLEF_SIZE,
+  // The curl of the G clef wraps around the G line.
+  treble: y(E4 + 2) + 0.21 * CLEF_FONT_SIZE.treble,
   // The two dots of the F clef straddle the F line.
   bass: y(E4 + 6) + 0.45 * CLEF_SIZE,
 };
@@ -147,7 +150,12 @@ export function StaffHeader({ staves }: { staves: StaffHeading[] }) {
               y2={y(E4 + 2 * i)}
             />
           ))}
-          <text className={styles.clef} x="6" y={CLEF_Y[staff.clef]} fontSize={CLEF_SIZE}>
+          <text
+            className={styles.clef}
+            x="6"
+            y={CLEF_Y[staff.clef]}
+            fontSize={CLEF_FONT_SIZE[staff.clef]}
+          >
             {CLEF_GLYPH[staff.clef]}
           </text>
           <Signature x={signatureX} fifths={staff.fifths} clef={staff.clef} />
