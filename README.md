@@ -8,7 +8,7 @@ the song as a right-to-left scrolling teleprompter.
 
 ```bash
 pnpm install
-pnpm run dev        # https://localhost:3000 (self-signed certificate)
+pnpm run dev        # http://localhost:3000
 pnpm test           # unit tests (vitest)
 pnpm run typecheck
 pnpm run lint       # Biome
