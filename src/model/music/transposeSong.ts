@@ -66,6 +66,22 @@ function noteText({ letter, accidental }: Spelling, names: ChordNames): string {
   return LETTERS[letter] + sign.repeat(Math.abs(accidental));
 }
 
+/** Rewrites the root and bass note names of a chord symbol, keeping the rest as written. */
+function mapChordNotes(symbol: string, names: ChordNames, map: (p: Spelling) => string): string {
+  const text = symbol.trim();
+  const slash = text.lastIndexOf('/');
+  const main = slash > 0 ? text.slice(0, slash) : text;
+  const root = parseNoteName(main, names);
+  if (!root || /^N\.?C\.?$/i.test(text)) return symbol;
+  let result = map(root[0]) + main.slice(root[1]);
+  if (slash > 0) {
+    const bassText = text.slice(slash + 1);
+    const bass = parseNoteName(bassText, names);
+    result += `/${bass ? map(bass[0]) + bassText.slice(bass[1]) : bassText}`;
+  }
+  return result;
+}
+
 /**
  * Transposes a chord symbol, keeping its quality as written: "F#m7/A" + [1, 1] -> "Gm7/Bb".
  * `fifths` is the key signature of the new key. N.C. and non-chords are returned unchanged.
@@ -76,19 +92,23 @@ export function transposeChord(
   names: ChordNames = 'sv',
   fifths = 0,
 ): string {
-  const text = symbol.trim();
-  const slash = text.lastIndexOf('/');
-  const main = slash > 0 ? text.slice(0, slash) : text;
-  const root = parseNoteName(main, names);
-  if (!root || /^N\.?C\.?$/i.test(text)) return symbol;
-  const shift = (p: Spelling) => noteText(simplify(transpose(p, interval), fifths), names);
-  let result = shift(root[0]) + main.slice(root[1]);
-  if (slash > 0) {
-    const bassText = text.slice(slash + 1);
-    const bass = parseNoteName(bassText, names);
-    result += `/${bass ? shift(bass[0]) + bassText.slice(bass[1]) : bassText}`;
+  return mapChordNotes(symbol, names, (p) => noteText(simplify(transpose(p, interval), fifths), names));
+}
+
+/** Rewrites a chord symbol between Swedish and international names: "B/H" (sv) -> "Bb/B". */
+export function convertChordNames(symbol: string, from: ChordNames, to: ChordNames): string {
+  if (from === to) return symbol;
+  return mapChordNotes(symbol, from, (p) => noteText(p, to));
+}
+
+/** Switches how the song's chords are named, rewriting them so they keep their pitches. */
+export function setChordNames(song: Song, names: ChordNames): Song {
+  const from = song.chordNames ?? 'sv';
+  const chords: Record<number, string> = {};
+  for (const [beat, chord] of Object.entries(song.chords)) {
+    chords[Number(beat)] = convertChordNames(chord, from, names);
   }
-  return result;
+  return { ...song, chords, chordNames: names };
 }
 
 /**

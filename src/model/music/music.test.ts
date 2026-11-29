@@ -13,7 +13,13 @@ import {
 } from './key';
 import { computeNoteTrack, computeStaff } from './noteTrack';
 import { getTransposition, transposeKey } from './transposition';
-import { shiftKey, transposeChord, transposeSong } from './transposeSong';
+import {
+  convertChordNames,
+  setChordNames,
+  shiftKey,
+  transposeChord,
+  transposeSong,
+} from './transposeSong';
 import type { Note, Spelling } from './notes';
 import { voiceChord } from './voicing';
 
@@ -284,6 +290,23 @@ describe('transposeSong', () => {
     // F -> F# major has E#; G -> Gb major has Cb.
     expect(transposeSong(song({ 0: 'E' }, { 0: 'F' }), 1).chords).toEqual({ 0: 'E#' });
     expect(transposeSong(song({ 0: 'C' }, { 0: 'G' }), -1).chords).toEqual({ 0: 'Cb' });
+  });
+
+  it('renames B and H chords when switching chord names, keeping their pitches', () => {
+    expect(['B', 'Bb7', 'H', 'Hm7/B', 'G/H', 'Cb', 'N.C.'].map((c) => convertChordNames(c, 'sv', 'intl'))).toEqual(
+      ['Bb', 'Bb7', 'B', 'Bm7/Bb', 'G/B', 'Cb', 'N.C.'],
+    );
+    expect(['B', 'Bb', 'B#', 'G/B'].map((c) => convertChordNames(c, 'intl', 'sv'))).toEqual([
+      'H',
+      'B',
+      'H#',
+      'G/H',
+    ]);
+    const swedish = song({ 0: 'B', 1: 'H7', 2: 'F' });
+    const international = setChordNames(swedish, 'intl');
+    expect(international.chordNames).toBe('intl');
+    expect(international.chords).toEqual({ 0: 'Bb', 1: 'B7', 2: 'F' });
+    expect(setChordNames(international, 'sv').chords).toEqual(swedish.chords);
   });
 
   it('goes back to C without storing it, and up and down returns the chords', () => {

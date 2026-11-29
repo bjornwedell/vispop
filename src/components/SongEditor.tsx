@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
 import { totalBars, totalBeats } from '../model/grid';
 import { updateLyrics } from '../model/resync';
-import { transposeSong } from '../model/music/transposeSong';
+import { setChordNames, transposeSong } from '../model/music/transposeSong';
 import { allLines, clearBeats, hasBeatMarks } from '../model/song';
 import { LANGUAGES } from '../model/syllabify';
-import type { Song } from '../model/types';
+import type { ChordNames, Song } from '../model/types';
 import { BeatsView } from './BeatsView';
 import { ChordsView } from './ChordsView';
 import { PlayView } from './PlayView';
@@ -119,9 +119,9 @@ export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
           <select
             className="input"
             value={song.chordNames ?? 'sv'}
-            title="How B and H in chord symbols are read"
+            title="How B and H are written in chord symbols; switching renames the chords"
             onChange={(e) =>
-              onChange((s) => ({ ...s, chordNames: e.target.value as Song['chordNames'] }))
+              onChange((s) => setChordNames(s, e.target.value as ChordNames))
             }
           >
             <option value="sv">Swedish (H, B = B♭)</option>
