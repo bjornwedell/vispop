@@ -53,6 +53,15 @@ every push and pull request, and deploys `main` to GitHub Pages
    signature and key name are shown by the clef; key changes appear where they happen. See
    [src/model/music/](src/model/music/).
 
+**Export score…** (song header) makes a printable score. Choose the staves (Concert, the
+transposing instruments and/or Bass) and whether chord symbols are included; the preview shows A4
+pages to print or save as PDF. The title is on top of the first page and every page is numbered
+("Page 1 of 3"). Each row has the chord symbols, the lyrics and the chosen staves, labelled with
+their transposition ("in B♭") and joined by a line before the clefs and at the end of the row.
+Bars are never split between rows: every beat gets room for its notes, bars widen where lyrics
+or chords need it, and the space left at the end of a row is spread evenly over its beats. See
+[src/components/score/](src/components/score/).
+
 The song setting **Chord names** decides how B/H are read: *Swedish* (default) where H = B and
 B = B♭, or *International* where B = B and B♭ = B♭.
 

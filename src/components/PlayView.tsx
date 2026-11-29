@@ -1,13 +1,10 @@
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addTap, bpmFromTaps, clampBpm, DEFAULT_BPM } from '../model/tempo';
 import { computeKeyChanges, keyName } from '../model/music/key';
-import type { Interval } from '../model/music/notes';
-import { computeStaff, type StaffPart } from '../model/music/noteTrack';
-import { TRANSPOSITIONS } from '../model/music/transposition';
+import { computeStaff } from '../model/music/noteTrack';
 import { computeTimeline } from '../model/timeline';
 import type { Song } from '../model/types';
 import {
-  type Clef,
   STAFF_SPACING,
   type StaffContent,
   StaffHeader,
@@ -16,49 +13,11 @@ import {
   StaffNotes,
 } from './NotesStaff';
 import styles from './PlayView.module.css';
+import { loadStaves, STAVE_OPTIONS, saveStaves } from './staveOptions';
 
 const ZOOM_KEY = 'vispop.playZoom';
-const STAVES_KEY = 'vispop.staves';
 /** Stage height with one staff; each extra staff adds STAFF_SPACING. */
 const STAGE_HEIGHT_ONE_STAFF = 380;
-
-function loadStaves(): string[] {
-  try {
-    const raw = localStorage.getItem(STAVES_KEY);
-    if (raw) return JSON.parse(raw) as string[];
-  } catch {
-    // Fall through to the default.
-  }
-  // Earlier versions had a single on/off setting for the concert staff.
-  return localStorage.getItem('vispop.showNotes') === 'false' ? [] : ['C'];
-}
-interface StaveOption {
-  id: string;
-  name: string;
-  description: string;
-  legend: string;
-  interval: Interval;
-  part: StaffPart;
-  clef: Clef;
-}
-
-const STAVE_OPTIONS: StaveOption[] = [
-  ...TRANSPOSITIONS.map((t) => ({
-    ...t,
-    legend: t.id === 'C' ? 'Concert' : `Written ${t.name}`,
-    part: 'chords' as const,
-    clef: 'treble' as const,
-  })),
-  {
-    id: 'bass',
-    name: 'Bass',
-    description: 'Bass clef with only the bass note: the root, or the bass of a slash chord',
-    legend: 'Bass',
-    interval: [0, 0],
-    part: 'bass',
-    clef: 'bass',
-  },
-];
 
 /** Beats shown after the last beat before playback stops by itself. */
 const END_MARGIN_BEATS = 4;
@@ -272,7 +231,7 @@ export function PlayView({ song, onTempoChange }: Props) {
   const toggleStave = (id: string) => {
     const next = staveIds.includes(id) ? staveIds.filter((s) => s !== id) : [...staveIds, id];
     setStaveIds(next);
-    localStorage.setItem(STAVES_KEY, JSON.stringify(next));
+    saveStaves(next);
   };
 
   const toggleFullscreen = () => {

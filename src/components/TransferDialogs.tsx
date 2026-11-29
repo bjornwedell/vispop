@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Song } from '../model/types';
 import styles from './TransferDialogs.module.css';
 
-function Modal({
+export function Modal({
   title,
   children,
   onClose,

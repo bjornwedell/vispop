@@ -1,0 +1,150 @@
+/* Printable score: A4 pages of SVG, black on white (staff geometry: ../staffGeometry.ts). */
+
+.overlay {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #3a4152;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.toolbarTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 1.5rem;
+}
+
+.page {
+  --text: #000;
+  --text-muted: #000;
+  display: block;
+  width: 210mm;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 210 / 297;
+  flex-shrink: 0;
+  color: #000;
+  background: #fff;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+}
+
+.page text {
+  font-family: Helvetica, Arial, sans-serif;
+}
+
+.title {
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.header {
+  fill: #555;
+}
+
+.footer {
+  fill: #555;
+  text-anchor: middle;
+}
+
+.chord {
+  font-weight: 700;
+}
+
+.label {
+  text-anchor: end;
+}
+
+.page .timeSignature {
+  font-family: 'Times New Roman', Times, serif;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.line {
+  stroke: #000;
+  stroke-width: 0.8;
+}
+
+.thick {
+  stroke: #000;
+  stroke-width: 3;
+}
+
+/* Music glyphs keep their own font (see PlayView.module.css). */
+.music text {
+  font-family: 'Noto Music', 'Bravura', 'Apple Symbols', 'Segoe UI Symbol', serif;
+}
+
+@page {
+  size: A4;
+  margin: 0;
+}
+
+@media print {
+  :global(#root) {
+    display: none;
+  }
+
+  :global(html),
+  :global(body) {
+    background: #fff;
+  }
+
+  .overlay {
+    position: static;
+    display: block;
+    background: none;
+  }
+
+  .toolbar {
+    display: none;
+  }
+
+  .scroll {
+    overflow: visible;
+  }
+
+  .pages {
+    display: block;
+    padding: 0;
+  }
+
+  .page {
+    width: 210mm;
+    max-width: none;
+    /* Just under A4, so that rounding never spills onto an extra blank page. */
+    height: 296mm;
+    box-shadow: none;
+    break-after: page;
+  }
+
+  .page:last-child {
+    break-after: auto;
+  }
+}

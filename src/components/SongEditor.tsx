@@ -7,6 +7,7 @@ import type { Song } from '../model/types';
 import { BeatsView } from './BeatsView';
 import { ChordsView } from './ChordsView';
 import { PlayView } from './PlayView';
+import { ScoreExport } from './score/ScoreExport';
 import styles from './SongEditor.module.css';
 import { SyllablesView } from './SyllablesView';
 import { TimeSignatureInput } from './TimeSignatureInput';
@@ -31,6 +32,7 @@ interface Props {
 export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
   const [tab, setTab] = useState<Tab>(song.stanzas.length > 0 ? 'beats' : 'lyrics');
   const [notice, setNotice] = useState<string | null>(null);
+  const [exportingScore, setExportingScore] = useState(false);
   const reviewLines = allLines(song).filter((line) => line.review).length;
 
   const applyUpdate = (target: Song, keepSyllables: boolean) => {
@@ -66,6 +68,15 @@ export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
           aria-label="Song title"
           onChange={(e) => onChange((s) => ({ ...s, title: e.target.value }))}
         />
+        <button
+          type="button"
+          className="button"
+          title="Print the song as a score: chords, lyrics and staves"
+          disabled={totalBeats(song) === 0}
+          onClick={() => setExportingScore(true)}
+        >
+          Export score…
+        </button>
         <button
           type="button"
           className="button"
@@ -134,6 +145,8 @@ export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
           </button>
         ))}
       </div>
+
+      {exportingScore && <ScoreExport song={song} onClose={() => setExportingScore(false)} />}
 
       {notice && (
         <div className={styles.banner}>
