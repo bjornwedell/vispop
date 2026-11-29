@@ -7,6 +7,9 @@
 - `pnpm run preview` - Preview the production build locally
 - `pnpm test` - Run unit tests (vitest)
 - `pnpm run typecheck` - Type-check with tsc
+- `pnpm run lint` - Lint with Biome (formatter disabled)
+
+CI (`.github/workflows/ci.yml`) runs typecheck, lint, test and build, and deploys `main` to GitHub Pages.
 
 ## Docs
 

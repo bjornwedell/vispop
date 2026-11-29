@@ -8,11 +8,17 @@ the song as a right-to-left scrolling teleprompter.
 
 ```bash
 pnpm install
-pnpm run dev        # http://localhost:3000
+pnpm run dev        # https://localhost:3000 (self-signed certificate)
 pnpm test           # unit tests (vitest)
 pnpm run typecheck
+pnpm run lint       # Biome
 pnpm run build
 ```
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs type-check, lint, tests and build on
+every push and pull request, and deploys `main` to GitHub Pages
+(https://bjornwedell.github.io/vispop/). The Pages base path is passed to the build as
+`ASSET_PREFIX` (see [rsbuild.config.ts](rsbuild.config.ts)).
 
 1. **Lyrics** – paste the text. Blank lines separate verses. Editing the lyrics later keeps the
    sync (see *Rewriting lyrics* below).
