@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { totalBars, totalBeats } from '../model/grid';
 import { updateLyrics } from '../model/resync';
+import { transposeSong } from '../model/music/transposeSong';
 import { allLines, clearBeats, hasBeatMarks } from '../model/song';
 import { LANGUAGES } from '../model/syllabify';
 import type { Song } from '../model/types';
@@ -57,6 +58,8 @@ export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
     (tempo: number) => onChange((s) => ({ ...s, tempo })),
     [onChange],
   );
+
+  const transpose = (semitones: number) => onChange((s) => transposeSong(s, semitones));
 
   return (
     <div className={styles.editor}>
@@ -244,7 +247,7 @@ export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
             <b>space</b> on the beat to set the tempo – each tap also snaps the song to the nearest
             beat. <b>Esc</b> stops.
           </p>
-          <PlayView song={song} onTempoChange={changeTempo} />
+          <PlayView song={song} onTempoChange={changeTempo} onTranspose={transpose} />
         </section>
       )}
     </div>

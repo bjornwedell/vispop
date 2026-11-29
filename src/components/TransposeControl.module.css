@@ -1,0 +1,17 @@
+.transpose {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--text-muted);
+}
+
+.transpose > span:first-child {
+  margin-right: 0.2rem;
+}
+
+.key {
+  min-width: 2.6rem;
+  color: var(--text);
+  font-weight: 700;
+  text-align: center;
+}

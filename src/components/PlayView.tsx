@@ -14,6 +14,7 @@ import {
 } from './NotesStaff';
 import styles from './PlayView.module.css';
 import { loadStaves, STAVE_OPTIONS, saveStaves } from './staveOptions';
+import { TransposeControl } from './TransposeControl';
 
 const ZOOM_KEY = 'vispop.playZoom';
 /** Stage height with one staff; each extra staff adds STAFF_SPACING. */
@@ -25,6 +26,7 @@ const END_MARGIN_BEATS = 4;
 interface Props {
   song: Song;
   onTempoChange: (bpm: number) => void;
+  onTranspose: (semitones: number) => void;
 }
 
 interface Clock {
@@ -45,7 +47,7 @@ const isTextInput = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
-export function PlayView({ song, onTempoChange }: Props) {
+export function PlayView({ song, onTempoChange, onTranspose }: Props) {
   const { stanzas, chords, bars: minBars, timeSignature, chordNames, keys } = song;
   // Tempo or title changes must not rebuild the timeline.
   const timeline = useMemo(() => computeTimeline(song), [stanzas, chords, minBars, timeSignature]);
@@ -279,6 +281,7 @@ export function PlayView({ song, onTempoChange }: Props) {
             onChange={(e) => changeZoom(Number(e.target.value))}
           />
         </label>
+        <TransposeControl song={song} onTranspose={onTranspose} />
         <div className={styles.staves} role="group" aria-label="Note staves">
           <span title="Show the chords as notes, in concert pitch, written for transposing instruments or as a bass line">
             Staves

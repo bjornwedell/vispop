@@ -13,6 +13,7 @@ import {
 } from './key';
 import { computeNoteTrack, computeStaff } from './noteTrack';
 import { getTransposition, transposeKey } from './transposition';
+import { shiftKey, transposeChord, transposeSong } from './transposeSong';
 import type { Note, Spelling } from './notes';
 import { voiceChord } from './voicing';
 
@@ -233,5 +234,64 @@ describe('transposing instruments', () => {
       staff.track.map((b) => b.notes.map((n) => `${withOctave(n)}${n.sign === undefined ? '' : `(${n.sign})`}`).join(' ')),
     // Concert C in B major is written D (not E𝄫) in D♭ major; the flats return after the naturals.
     ).toEqual(['D4(0) Gb4 A4(0)', 'Db4(-1) F4 Ab4(-1)']);
+  });
+});
+
+describe('transposeSong', () => {
+  const song = (chords: Record<number, string>, keys?: Record<number, string>, chordNames?: ChordNames): Song => ({
+    ...createSong(),
+    timeSignature: { beatsPerBar: 4, beatUnit: 4 },
+    bars: 2,
+    chords,
+    keys,
+    chordNames,
+  });
+
+  it('moves keys a half step to the spelling with the fewest accidentals', () => {
+    const up = (id: string) => shiftKey(getKey(id), 1).key.id;
+    const down = (id: string) => shiftKey(getKey(id), -1).key.id;
+    expect(['C', 'Db', 'D', 'Eb', 'E', 'F', 'G', 'A', 'B', 'Am', 'Bbm'].map(up)).toEqual([
+      'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Ab', 'Bb', 'C', 'Bbm', 'Bm',
+    ]);
+    expect(['C', 'Db', 'G', 'Am', 'C#m'].map(down)).toEqual(['B', 'C', 'Gb', 'G#m', 'Cm']);
+  });
+
+  it('transposes chord roots and slash basses, keeping the quality as written', () => {
+    expect(transposeChord('F#m7/A', [1, 1], 'intl')).toBe('Gm7/Bb');
+    expect(transposeChord('Cmaj7(#11)', [2, 1], 'intl')).toBe('Dmaj7(#11)');
+    expect(transposeChord('N.C.', [2, 1])).toBe('N.C.');
+    // D𝄫 is respelled.
+    expect(transposeChord('Cb', [1, 1], 'intl')).toBe('C');
+  });
+
+  it('writes B and H the Swedish way', () => {
+    expect(transposeChord('A', [1, 1])).toBe('B');
+    expect(transposeChord('A', [2, 1])).toBe('H');
+    expect(transposeChord('Hm', [1, 1])).toBe('Cm');
+    expect(transposeChord('Cm', [11, 6])).toBe('Hm');
+    expect(transposeChord('C/H', [1, 1])).toBe('Db/C');
+  });
+
+  it('transposes keys and chords, spelling the chords to fit their key', () => {
+    const result = transposeSong(song({ 0: 'C', 1: 'A#dim', 4: 'D', 6: 'H7' }, { 4: 'G' }), 1);
+    expect(result.keys).toEqual({ 0: 'Db', 4: 'Ab' });
+    expect(result.chords).toEqual({ 0: 'Db', 1: 'Hdim', 4: 'Eb', 6: 'C7' });
+  });
+
+  it('writes E#, B#, Fb and Cb as naturals unless the key has them', () => {
+    // C -> H major: F#m7 would be E#m7, C# would be B#.
+    expect(transposeSong(song({ 0: 'F#m7', 1: 'C#' }), -1).chords).toEqual({ 0: 'Fm7', 1: 'C' });
+    // F -> F# major has E#; G -> Gb major has Cb.
+    expect(transposeSong(song({ 0: 'E' }, { 0: 'F' }), 1).chords).toEqual({ 0: 'E#' });
+    expect(transposeSong(song({ 0: 'C' }, { 0: 'G' }), -1).chords).toEqual({ 0: 'Cb' });
+  });
+
+  it('goes back to C without storing it, and up and down returns the chords', () => {
+    const original = song({ 0: 'Am', 2: 'F', 4: 'G/H' });
+    const up = transposeSong(original, 1);
+    expect(up.chords).toEqual({ 0: 'Bm', 2: 'Gb', 4: 'Ab/C' });
+    const back = transposeSong(up, -1);
+    expect(back.keys).toEqual({});
+    expect(back.chords).toEqual(original.chords);
   });
 });

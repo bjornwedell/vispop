@@ -18,8 +18,10 @@ import {
 } from '../model/chords';
 import { addBarAtEnd, beatsPerBar, deleteBars, insertBars } from '../model/grid';
 import { computeKeyChanges, DEFAULT_KEY, KEYS, keyAt, keyName, setKey } from '../model/music/key';
+import { transposeSong } from '../model/music/transposeSong';
 import type { Song } from '../model/types';
 import styles from './ChordsView.module.css';
+import { TransposeControl } from './TransposeControl';
 
 const CLIPBOARD_KEY = 'vispop.chordClipboard';
 
@@ -136,6 +138,12 @@ export function ChordsView({ song, onChange }: Props) {
     setSelection(null);
   };
 
+  const transpose = (semitones: number) => {
+    // The open chord editor (already saved on blur) would show the old chord.
+    if (selection?.type === 'beat') setSelection(null);
+    onChange((s) => transposeSong(s, semitones));
+  };
+
   // Keyboard shortcuts for bar selections: Cmd/Ctrl+C, Cmd/Ctrl+V, Delete, Escape.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -239,6 +247,8 @@ export function ChordsView({ song, onChange }: Props) {
             ))}
           </select>
         </label>
+        <span className={styles.divider} />
+        <TransposeControl song={song} onTranspose={transpose} />
       </div>
 
       {cells.length === 0 && (

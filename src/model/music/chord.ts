@@ -32,7 +32,7 @@ const M13: Interval = [9, 5];
 const LETTERS: Record<string, number> = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6, H: 6 };
 
 /** Reads a note name at the start of `text`; returns it and the number of chars used. */
-function parseNoteName(text: string, names: ChordNames): [Spelling, number] | null {
+export function parseNoteName(text: string, names: ChordNames): [Spelling, number] | null {
   const letter = LETTERS[text[0]];
   if (letter === undefined) return null;
   let accidental = 0;

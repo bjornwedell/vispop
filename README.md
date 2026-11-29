@@ -34,6 +34,11 @@ every push and pull request, and deploys `main` to GitHub Pages
    Insert / Delete bar and *+ Bar at end* change the song structure: lyrics, chords and keys
    move together. **Key** (toolbar) sets the key from the selected beat or bar on (major or
    minor); the song is in C until the first key change, which is shown as a badge in the grid.
+   **Transpose ▼ / ▲** (also in Play) moves the whole song a half step down or up: every key
+   and chord. Keys get the spelling with the fewest accidentals (C → D♭, not C#), and chords
+   are spelled to fit their key (F#m7 in C → Gm7 in D♭); the chord quality is kept as written.
+   E#, B#, F♭ and C♭ are written F, C, E and B unless the new key has them. See
+   [src/model/music/transposeSong.ts](src/model/music/transposeSong.ts).
 5. **▶ Play** – the song scrolls right to left past a fixed pointer that pulses on every beat
    (white on the first beat of a bar). Nothing moves until you click a syllable; clicking a
    syllable (at any time) makes it the current position and keeps scrolling at the set tempo.
