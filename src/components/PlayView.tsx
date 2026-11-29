@@ -1,11 +1,13 @@
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addTap, bpmFromTaps, clampBpm, DEFAULT_BPM } from '../model/tempo';
 import { computeKeyChanges, keyName } from '../model/music/key';
-import { computeStaff } from '../model/music/noteTrack';
+import type { Interval } from '../model/music/notes';
+import { computeStaff, type StaffPart } from '../model/music/noteTrack';
 import { TRANSPOSITIONS } from '../model/music/transposition';
 import { computeTimeline } from '../model/timeline';
 import type { Song } from '../model/types';
 import {
+  type Clef,
   STAFF_SPACING,
   type StaffContent,
   StaffHeader,
@@ -30,6 +32,34 @@ function loadStaves(): string[] {
   // Earlier versions had a single on/off setting for the concert staff.
   return localStorage.getItem('vispop.showNotes') === 'false' ? [] : ['C'];
 }
+interface StaveOption {
+  id: string;
+  name: string;
+  description: string;
+  legend: string;
+  interval: Interval;
+  part: StaffPart;
+  clef: Clef;
+}
+
+const STAVE_OPTIONS: StaveOption[] = [
+  ...TRANSPOSITIONS.map((t) => ({
+    ...t,
+    legend: t.id === 'C' ? 'Concert' : `Written ${t.name}`,
+    part: 'chords' as const,
+    clef: 'treble' as const,
+  })),
+  {
+    id: 'bass',
+    name: 'Bass',
+    description: 'Bass clef with only the bass note: the root, or the bass of a slash chord',
+    legend: 'Bass',
+    interval: [0, 0],
+    part: 'bass',
+    clef: 'bass',
+  },
+];
+
 /** Beats shown after the last beat before playback stops by itself. */
 const END_MARGIN_BEATS = 4;
 
@@ -65,13 +95,14 @@ export function PlayView({ song, onTempoChange }: Props) {
   const [staveIds, setStaveIds] = useState(loadStaves);
   const staves = useMemo(
     () =>
-      TRANSPOSITIONS.filter((t) => staveIds.includes(t.id)).map((transposition) => ({
-        transposition,
-        staff: computeStaff(song, transposition.interval),
+      STAVE_OPTIONS.filter((option) => staveIds.includes(option.id)).map((option) => ({
+        option,
+        staff: computeStaff(song, option.interval, option.part),
       })),
     [stanzas, chords, minBars, timeSignature, chordNames, keys, staveIds],
   );
-  const staffContents: StaffContent[] = staves.map(({ staff }) => ({
+  const staffContents: StaffContent[] = staves.map(({ option, staff }) => ({
+    clef: option.clef,
     track: staff.track,
     keyChanges: staff.keyChanges.slice(1).map((change, i) => ({
       beat: change.beat,
@@ -81,10 +112,11 @@ export function PlayView({ song, onTempoChange }: Props) {
     })),
   }));
   // All staves change key on the same beats, so the concert key index applies to each.
-  const staffHeadings: StaffHeading[] = staves.map(({ transposition, staff }) => {
+  const staffHeadings: StaffHeading[] = staves.map(({ option, staff }) => {
     const { key: current } = staff.keyChanges[keyIndex] ?? staff.keyChanges[0];
     return {
-      legend: transposition.id === 'C' ? 'Concert' : `Written ${transposition.name}`,
+      legend: option.legend,
+      clef: option.clef,
       keyName: keyName(current.id, chordNames),
       fifths: current.fifths,
     };
@@ -289,10 +321,10 @@ export function PlayView({ song, onTempoChange }: Props) {
           />
         </label>
         <div className={styles.staves} role="group" aria-label="Note staves">
-          <span title="Show the chords as notes, in concert pitch or written for transposing instruments">
+          <span title="Show the chords as notes, in concert pitch, written for transposing instruments or as a bass line">
             Staves
           </span>
-          {TRANSPOSITIONS.map((t) => {
+          {STAVE_OPTIONS.map((t) => {
             const on = staveIds.includes(t.id);
             return (
               <button

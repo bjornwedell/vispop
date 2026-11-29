@@ -64,3 +64,29 @@ export function voiceChord(chord: ParsedChord, previous: Note[] | null): Note[] 
   }
   return best;
 }
+
+/** Bass range on a bass staff (E2 … G3) and its center (C3). */
+const BASS_LOWEST = 40;
+const BASS_HIGHEST = 55;
+const BASS_CENTER = 48;
+
+/**
+ * The bass note of a chord: the slash-chord bass, otherwise the root. The octave closest
+ * to the previous bass note is chosen, leaning towards the middle of the bass staff.
+ */
+export function voiceBass(chord: ParsedChord, previous: Note | null): Note {
+  const spelling = chord.bass ?? chord.root;
+  const pc = pitchClass(spelling);
+  const from = previous?.midi ?? BASS_CENTER;
+  let best = BASS_LOWEST;
+  let bestCost = Number.POSITIVE_INFINITY;
+  for (let midi = BASS_LOWEST; midi <= BASS_HIGHEST; midi++) {
+    if (midi % 12 !== pc) continue;
+    const value = Math.abs(midi - from) + 0.3 * Math.abs(midi - BASS_CENTER);
+    if (value < bestCost) {
+      bestCost = value;
+      best = midi;
+    }
+  }
+  return placeNote(spelling, best);
+}

@@ -31,12 +31,37 @@ const OFFSET = RX + 1;
 
 const y = (step: number) => STAFF_BOTTOM - (step - E4) * STEP;
 
+export type Clef = 'treble' | 'bass';
+
+/**
+ * Notes are drawn at treble clef positions; bass clef notes are moved up 12 steps so that
+ * G2 lands on the bottom line. Key signatures sit one line lower in bass clef.
+ */
+const NOTE_SHIFT: Record<Clef, number> = { treble: 0, bass: 12 };
+const SIGNATURE_SHIFT: Record<Clef, number> = { treble: 0, bass: -2 };
+const CLEF_GLYPH: Record<Clef, string> = { treble: '𝄞', bass: '𝄢' };
+const CLEF_Y: Record<Clef, number> = {
+  treble: y(E4) + 0.2 * CLEF_SIZE,
+  // The two dots of the F clef straddle the F line.
+  bass: y(E4 + 6) + 0.45 * CLEF_SIZE,
+};
+
 const SIGNS: Record<number, string> = { [-2]: '𝄫', [-1]: '♭', 0: '♮', 1: '♯', 2: '𝄪' };
 
 const SIGNATURE_SPACING = 0.8 * STAFF_GAP;
 
 /** Key signature symbols starting at x (naturals cancel `cancel` when changing to C/Am). */
-function Signature({ x, fifths, cancel = 0 }: { x: number; fifths: number; cancel?: number }) {
+function Signature({
+  x,
+  fifths,
+  cancel = 0,
+  clef,
+}: {
+  x: number;
+  fifths: number;
+  cancel?: number;
+  clef: Clef;
+}) {
   const naturals = fifths === 0 ? signatureSteps(cancel) : [];
   const steps = fifths === 0 ? naturals : signatureSteps(fifths);
   const glyph = fifths === 0 ? '♮' : fifths > 0 ? '♯' : '♭';
@@ -47,7 +72,7 @@ function Signature({ x, fifths, cancel = 0 }: { x: number; fifths: number; cance
           key={`${step}-${i}`}
           className={styles.signature}
           x={x + i * SIGNATURE_SPACING}
-          y={y(step) + ACCIDENTAL_DY}
+          y={y(step + SIGNATURE_SHIFT[clef]) + ACCIDENTAL_DY}
           fontSize={ACCIDENTAL_SIZE}
         >
           {glyph}
@@ -81,8 +106,9 @@ export function StaffLines({ count }: { count: number }) {
 }
 
 export interface StaffHeading {
-  /** "Concert" or "Written B♭". */
+  /** "Concert", "Written B♭" or "Bass". */
   legend: string;
+  clef: Clef;
   keyName: string;
   fifths: number;
 }
@@ -121,10 +147,10 @@ export function StaffHeader({ staves }: { staves: StaffHeading[] }) {
               y2={y(E4 + 2 * i)}
             />
           ))}
-          <text className={styles.clef} x="6" y={y(E4) + 0.2 * CLEF_SIZE} fontSize={CLEF_SIZE}>
-            𝄞
+          <text className={styles.clef} x="6" y={CLEF_Y[staff.clef]} fontSize={CLEF_SIZE}>
+            {CLEF_GLYPH[staff.clef]}
           </text>
-          <Signature x={signatureX} fifths={staff.fifths} />
+          <Signature x={signatureX} fifths={staff.fifths} clef={staff.clef} />
           <text className={styles.keyName} x="6" y={STAFF_TOP - KEY_NAME_DY}>
             <tspan className={styles.legend}>{staff.legend}</tspan>
             <tspan dx="8">{staff.keyName}</tspan>
@@ -241,6 +267,7 @@ export interface StaffKeyChange {
 }
 
 export interface StaffContent {
+  clef: Clef;
   track: BeatNotes[];
   keyChanges: StaffKeyChange[];
 }
@@ -271,6 +298,7 @@ export function StaffNotes({ staves, pxPerBeat, beatUnit }: NotesProps) {
 }
 
 function StaffContentNotes({
+  clef,
   track,
   keyChanges,
   pxPerBeat,
@@ -287,7 +315,12 @@ function StaffContentNotes({
         return (
           <g key={`key-${change.beat}`}>
             {!sameSignature && (
-              <Signature x={x} fifths={change.fifths} cancel={change.previousFifths} />
+              <Signature
+                x={x}
+                fifths={change.fifths}
+                cancel={change.previousFifths}
+                clef={clef}
+              />
             )}
             <text className={styles.keyName} x={x} y={STAFF_TOP - KEY_NAME_DY}>
               {change.name}
@@ -296,7 +329,12 @@ function StaffContentNotes({
         );
       })}
       {track.map(({ beat, notes }) => (
-        <StaffChord key={beat} x={beat * pxPerBeat} notes={notes} beatUnit={beatUnit} />
+        <StaffChord
+          key={beat}
+          x={beat * pxPerBeat}
+          notes={notes.map((note) => ({ ...note, step: note.step + NOTE_SHIFT[clef] }))}
+          beatUnit={beatUnit}
+        />
       ))}
     </>
   );

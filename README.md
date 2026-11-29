@@ -46,7 +46,10 @@ every push and pull request, and deploys `main` to GitHub Pages
    ("Concert", "Written B♭") and its own key signature; written keys use the simpler enharmonic
    key when needed (concert B → written D♭, not C#). Voicings use smooth voice leading
    (the inversion closest to the previous chord), a slash chord's bass is the lowest note, and
-   accidentals follow notation rules per bar relative to the key signature. The current key
+   accidentals follow notation rules per bar relative to the key signature. *Bass* adds a
+   bass clef staff (concert pitch) with only the bass note on every beat: the chord's root
+   (C and Cm → C, C# and C#m → C#) or the bass of a slash chord (G/H → H, F#m/A → A), in
+   the octave closest to the previous bass note. The current key
    signature and key name are shown by the clef; key changes appear where they happen. See
    [src/model/music/](src/model/music/).
 

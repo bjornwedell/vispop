@@ -121,6 +121,37 @@ describe('computeNoteTrack', () => {
   });
 });
 
+describe('bass staff', () => {
+  const bassLine = (chords: Record<number, string>, bars = 4) =>
+    computeStaff(
+      { ...createSong(), timeSignature: { beatsPerBar: 2, beatUnit: 4 }, bars, chords },
+      [0, 0],
+      'bass',
+    ).track.map((b) => [b.beat, b.notes.map(withOctave).join(' ')]);
+
+  it('shows only the root, or the bass of slash chords, on every beat', () => {
+    expect(bassLine({ 0: 'Cm', 1: 'C#m7', 2: 'G/H', 3: 'F#m/A', 4: 'N.C.', 5: 'B', 6: 'H' })).toEqual([
+      [0, 'C3'],
+      [1, 'C#3'],
+      [2, 'B2'],
+      [3, 'A2'],
+      [5, 'Bb2'],
+      [6, 'B2'],
+      [7, 'B2'],
+    ]);
+  });
+
+  it('shows accidentals like the chord staves', () => {
+    const staff = computeStaff(
+      { ...createSong(), timeSignature: { beatsPerBar: 2, beatUnit: 4 }, bars: 2, chords: { 0: 'F#', 1: 'F' } },
+      [0, 0],
+      'bass',
+    );
+    // Bars: [F# F] [F F] – the natural is only needed within the bar of the sharp.
+    expect(staff.track.map((b) => b.notes[0].sign ?? '-')).toEqual([1, 0, '-', '-']);
+  });
+});
+
 describe('keys', () => {
   const song = (): Song => ({
     ...createSong(),
