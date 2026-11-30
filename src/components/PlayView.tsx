@@ -1,7 +1,9 @@
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChordPlayer } from '../audio/chordPlayer';
 import { addTap, bpmFromTaps, clampBpm, DEFAULT_BPM } from '../model/tempo';
 import { computeKeyChanges, keyName } from '../model/music/key';
 import { computeStaff } from '../model/music/noteTrack';
+import { computePlaybackTrack } from '../model/music/playback';
 import { computeTimeline } from '../model/timeline';
 import type { Song } from '../model/types';
 import {
@@ -22,6 +24,9 @@ const STAGE_HEIGHT_ONE_STAFF = 380;
 
 /** Beats shown after the last beat before playback stops by itself. */
 const END_MARGIN_BEATS = 4;
+
+/** How far ahead beats are scheduled on the audio clock, to play them exactly on time. */
+const SOUND_LOOKAHEAD_MS = 100;
 
 interface Props {
   song: Song;
@@ -62,6 +67,10 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
       })),
     [stanzas, chords, minBars, timeSignature, chordNames, keys, staveIds],
   );
+  const sounds = useMemo(
+    () => new Map(computePlaybackTrack(song).map(({ beat, midi }) => [beat, midi])),
+    [stanzas, chords, minBars, timeSignature, chordNames, keys],
+  );
   const staffContents: StaffContent[] = staves.map(({ option, staff }) => ({
     clef: option.clef,
     track: staff.track,
@@ -99,6 +108,15 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
   const syllableRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const pxPerBeatRef = useRef(pxPerBeat);
   pxPerBeatRef.current = pxPerBeat;
+  // Pre-listening: off by default, created on the first click as browsers require.
+  const [soundOn, setSoundOn] = useState(false);
+  const soundOnRef = useRef(soundOn);
+  soundOnRef.current = soundOn;
+  const player = useRef<ChordPlayer | null>(null);
+  /** The last beat whose notes were scheduled. */
+  const soundedBeat = useRef(Number.NEGATIVE_INFINITY);
+
+  useEffect(() => () => player.current?.close(), []);
 
   /** Moves the clock to `beat` at `time` (keeps running if playing). */
   const anchor = (beat: number, time: number) => {
@@ -123,15 +141,19 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
     anchor(beatAt(clock.current, now), now);
     clock.current.playing = false;
     setPlaying(false);
+    player.current?.stop();
   }, []);
 
   const restart = () => {
     clock.current.playing = false;
     anchor(startBeat, performance.now());
     setPlaying(false);
+    player.current?.stop();
   };
 
   const jumpTo = (beat: number, event: PointerEvent) => {
+    player.current?.stop();
+    soundedBeat.current = Number.NEGATIVE_INFINITY;
     // Use the event time, not "now", so the sync is as close to the actual click as possible.
     anchor(beat, event.timeStamp);
     clock.current.playing = true;
@@ -155,7 +177,12 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
       const tapped = bpmFromTaps(taps.current);
       const c = clock.current;
       if (c.playing) {
-        anchor(Math.round(beatAt(c, time)), time);
+        const beat = beatAt(c, time);
+        const snapped = Math.round(beat);
+        anchor(snapped, time);
+        // Reschedule from the new position; a beat that has already sounded is not repeated.
+        player.current?.stop(true);
+        soundedBeat.current = snapped > beat ? snapped - 1 : snapped;
       }
       if (tapped !== undefined) {
         c.bpm = tapped;
@@ -191,6 +218,17 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
         setPlaying(false);
         beat = endBeat;
       }
+      if (c.playing && soundOnRef.current && player.current) {
+        const msPerBeat = 60000 / c.bpm;
+        const timeOf = (b: number) => c.anchorTime + (b - c.anchorBeat) * msPerBeat;
+        // A beat passed a moment ago (e.g. just jumped to) still sounds, right away.
+        let next = Math.max(soundedBeat.current + 1, Math.ceil(beat - 0.05));
+        for (; timeOf(next) <= now + SOUND_LOOKAHEAD_MS && next <= timeline.totalBeats; next++) {
+          soundedBeat.current = next;
+          const midi = sounds.get(next);
+          if (midi) player.current.play(midi, timeOf(next), msPerBeat * 0.9);
+        }
+      }
       if (trackRef.current) {
         trackRef.current.style.transform = `translateX(${-beat * pxPerBeatRef.current}px)`;
       }
@@ -223,7 +261,19 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [timeline, beatsPerBar, keyChanges]);
+  }, [timeline, beatsPerBar, keyChanges, sounds]);
+
+  const toggleSound = () => {
+    if (soundOn) {
+      player.current?.stop();
+    } else {
+      player.current ??= new ChordPlayer();
+      player.current.resume();
+      // Start with the next beat rather than catching up on the current one.
+      soundedBeat.current = Math.floor(beatAt(clock.current, performance.now()));
+    }
+    setSoundOn(!soundOn);
+  };
 
   const changeZoom = (value: number) => {
     setPxPerBeat(value);
@@ -303,6 +353,15 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
           })}
         </div>
         <div className={styles.buttons}>
+          <button
+            type="button"
+            className={`${styles.staveToggle} ${soundOn ? styles.staveOn : ''}`}
+            aria-pressed={soundOn}
+            title="Pre-listen: play the chords on every beat, with the bass note doubled an octave below"
+            onClick={toggleSound}
+          >
+            Sound
+          </button>
           <button type="button" className="button" onClick={stop} disabled={!playing}>
             Stop
           </button>

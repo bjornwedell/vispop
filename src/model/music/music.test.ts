@@ -12,6 +12,7 @@ import {
   signatureSteps,
 } from './key';
 import { computeNoteTrack, computeStaff } from './noteTrack';
+import { computePlaybackTrack } from './playback';
 import { getTransposition, transposeKey } from './transposition';
 import {
   convertChordNames,
@@ -156,6 +157,25 @@ describe('bass staff', () => {
     );
     // Bars: [F# F] [F F] – the natural is only needed within the bar of the sharp.
     expect(staff.track.map((b) => b.notes[0].sign ?? '-')).toEqual([1, 0, '-', '-']);
+  });
+});
+
+describe('computePlaybackTrack', () => {
+  it('doubles the root, or the bass of slash chords, in the octave below the voicing', () => {
+    const track = computePlaybackTrack({
+      ...createSong(),
+      timeSignature: { beatsPerBar: 2, beatUnit: 4 },
+      bars: 3,
+      // Voicings: C4 E4 G4 | B3 D4 G4 | D3 C4 E4 G4 | E4 G4 C5
+      chords: { 0: 'C', 1: 'G', 2: 'C/D', 3: 'N.C.', 4: 'C/E' },
+    });
+    expect(track).toEqual([
+      { beat: 0, midi: [48, 60, 64, 67] },
+      { beat: 1, midi: [55, 59, 62, 67] },
+      { beat: 2, midi: [38, 50, 60, 64, 67] },
+      { beat: 4, midi: [52, 64, 67, 72] },
+      { beat: 5, midi: [52, 64, 67, 72] },
+    ]);
   });
 });
 
