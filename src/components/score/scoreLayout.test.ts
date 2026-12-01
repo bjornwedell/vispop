@@ -1,25 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { computeStaff } from '../../model/music/noteTrack';
 import { songWith, sync } from '../../model/testUtils';
 import type { Song } from '../../model/types';
+import { chooseStaves, type PartId } from '../staveOptions';
 import { CONTENT_RIGHT, layoutScore, type MeasureText, type ScoreRow } from './scoreLayout';
 
 const measure: MeasureText = (text) => text.length * 7;
 
-const layout = (song: Song, staves = ['C'], chords = true) =>
+const layout = (song: Song, staves = ['C'], chords = true, parts: PartId[] = ['chords']) =>
   layoutScore({
     song,
     chords,
     measure,
-    staves: staves.map((id) => ({
-      label: id,
-      clef: id === 'bass' ? ('bass' as const) : ('treble' as const),
-      staff: computeStaff(song, [0, 0], id === 'bass' ? 'bass' : 'chords'),
+    staves: chooseStaves(staves, parts).map((staff) => ({
+      label: staff.label,
+      clef: staff.clef,
+      staff: staff.compute(song),
     })),
   });
 
-const rows = (song: Song, staves?: string[], chords?: boolean) =>
-  layout(song, staves, chords).pages.flatMap((p) => p.rows);
+const rows = (song: Song, staves?: string[], chords?: boolean, parts?: PartId[]) =>
+  layout(song, staves, chords, parts).pages.flatMap((p) => p.rows);
 
 /** A song of `bars` 4/4 bars with a syllable on every beat and a chord on every bar. */
 function longSong(bars: number, text = 'la'): Song {
@@ -90,5 +90,18 @@ describe('layoutScore', () => {
       const last = page.rows[page.rows.length - 1];
       expect(last.top + last.height).toBeLessThanOrEqual(1123);
     }
+  });
+
+  it('gives melody notes between the beats room, and stacks melody above chords', () => {
+    // "juleljus" sings three notes in the first beat: an eighth and two sixteenths.
+    const song = { ...sync(songWith('juleljus nu'), [0, null, null, 1]), chords: { 0: 'C' } };
+    const [row] = rows(song, ['C'], true, ['melody', 'chords']);
+    expect(row.staffTops).toHaveLength(2);
+    const melody = row.notes[0].filter((n) => n.event.notes.length > 0);
+    expect(melody.map((n) => n.event.position)).toEqual([0, 0.5, 0.75, 1]);
+    melody.forEach((n, i) => {
+      if (i > 0) expect(n.x - melody[i - 1].x).toBeGreaterThan(12);
+    });
+    expect(row.syllables.map((s) => s.x)).toEqual(melody.map((n) => n.x));
   });
 });

@@ -1,9 +1,8 @@
-import { useMemo } from 'react';
-import { computeStaff } from '../../model/music/noteTrack';
+import { type PointerEvent, useMemo } from 'react';
 import type { Song } from '../../model/types';
-import { ClefSymbol, Signature, StaffChord } from '../NotesStaff';
+import { ClefSymbol, Signature, StaffEvents } from '../NotesStaff';
 import { type Clef, SIGNATURE_X, STAFF_TOP } from '../staffGeometry';
-import { STAVE_OPTIONS } from '../staveOptions';
+import { chooseStaves, loadParts, type PartId } from '../staveOptions';
 import {
   FONT_SIZE,
   FOOTER_Y,
@@ -26,6 +25,8 @@ import styles from './ScoreSheet.module.css';
 export interface ScoreOptions {
   /** Ids of STAVE_OPTIONS; they are stacked in STAVE_OPTIONS order. */
   staves: string[];
+  /** What the treble staves show (saved options from before the melody have none). */
+  parts?: PartId[];
   chords: boolean;
 }
 
@@ -36,7 +37,7 @@ const FONTS: Record<TextKind, string> = {
   label: `${FONT_SIZE.label}px ${FONT_FAMILY}`,
 };
 
-function canvasMeasure(): MeasureText {
+export function canvasMeasure(): MeasureText {
   const context = document.createElement('canvas').getContext('2d');
   return (text, kind) => {
     if (!context) return text.length * 0.6 * FONT_SIZE[kind];
@@ -56,12 +57,12 @@ interface Props {
 export function ScoreSheet({ song, options }: Props) {
   const staves = useMemo(
     () =>
-      STAVE_OPTIONS.filter((option) => options.staves.includes(option.id)).map((option) => ({
+      chooseStaves(options.staves, options.parts ?? loadParts()).map((option) => ({
         label: option.label,
         clef: option.clef,
-        staff: computeStaff(song, option.interval, option.part),
+        staff: option.compute(song),
       })),
-    [song, options.staves],
+    [song, options.staves, options.parts],
   );
   const layout = useMemo(
     () => layoutScore({ song, staves, chords: options.chords, measure: canvasMeasure() }),
@@ -113,9 +114,22 @@ interface RowProps {
   song: Song;
   labelX: number;
   staves: { label: string; clef: Clef }[];
+  /** Highlights the notes of a syllable (its id) with `highlightClass`. */
+  highlight?: string;
+  highlightClass?: string;
+  onSyllablePointerDown?: (id: string, event: PointerEvent) => void;
 }
 
-function Row({ row, song, labelX, staves }: RowProps) {
+/** One row of the score: chords, lyrics and staves. */
+export function Row({
+  row,
+  song,
+  labelX,
+  staves,
+  highlight,
+  highlightClass,
+  onSyllablePointerDown,
+}: RowProps) {
   const { beatUnit, beatsPerBar } = song.timeSignature;
   const top = row.staffTops[0];
   const bottom = row.staffTops[row.staffTops.length - 1] + STAFF_HEIGHT;
@@ -133,7 +147,16 @@ function Row({ row, song, labelX, staves }: RowProps) {
           </text>
         ))}
       {row.syllables.map((s, i) => (
-        <text key={i} className={styles.lyric} x={s.x} y={row.lyricsY} fontSize={FONT_SIZE.lyric}>
+        <text
+          key={i}
+          className={`${styles.lyric} ${s.id === highlight && highlightClass ? highlightClass : ''}`}
+          x={s.x}
+          y={row.lyricsY}
+          fontSize={FONT_SIZE.lyric}
+          onPointerDown={
+            onSyllablePointerDown && s.id ? (e) => onSyllablePointerDown(s.id as string, e) : undefined
+          }
+        >
           {s.text}
         </text>
       ))}
@@ -188,9 +211,11 @@ function Row({ row, song, labelX, staves }: RowProps) {
                   clef={staff.clef}
                 />
               ))}
-              {row.notes[index].map(({ x, notes }) => (
-                <StaffChord key={x} x={u(x)} notes={notes} beatUnit={beatUnit} />
-              ))}
+              <StaffEvents
+                placed={row.notes[index].map(({ x, event }) => ({ x: u(x), event }))}
+                highlight={highlight}
+                highlightClass={highlightClass}
+              />
             </g>
           </g>
         );

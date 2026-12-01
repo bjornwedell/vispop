@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Song } from '../../model/types';
-import { loadStaves, STAVE_OPTIONS } from '../staveOptions';
+import {
+  chooseStaves,
+  loadParts,
+  loadStaves,
+  PART_OPTIONS,
+  type PartId,
+  STAVE_OPTIONS,
+} from '../staveOptions';
 import { Modal } from '../TransferDialogs';
 import dialogStyles from '../TransferDialogs.module.css';
 import exportStyles from './ScoreExport.module.css';
@@ -13,11 +20,14 @@ const OPTIONS_KEY = 'vispop.scoreOptions';
 function loadOptions(): ScoreOptions {
   try {
     const raw = localStorage.getItem(OPTIONS_KEY);
-    if (raw) return JSON.parse(raw) as ScoreOptions;
+    if (raw) {
+      const options = JSON.parse(raw) as ScoreOptions;
+      return { ...options, parts: options.parts ?? loadParts() };
+    }
   } catch {
     // Fall through to the default.
   }
-  return { staves: loadStaves(), chords: true };
+  return { staves: loadStaves(), parts: loadParts(), chords: true };
 }
 
 interface Props {
@@ -36,6 +46,13 @@ export function ScoreExport({ song, onClose }: Props) {
       staves: o.staves.includes(id) ? o.staves.filter((s) => s !== id) : [...o.staves, id],
     }));
 
+  const parts = options.parts ?? [];
+  const togglePart = (id: PartId) =>
+    setOptions((o) => {
+      const current = o.parts ?? [];
+      return { ...o, parts: current.includes(id) ? current.filter((p) => p !== id) : [...current, id] };
+    });
+
   const showPreview = () => {
     localStorage.setItem(OPTIONS_KEY, JSON.stringify(options));
     setPreview(true);
@@ -46,8 +63,8 @@ export function ScoreExport({ song, onClose }: Props) {
   return (
     <Modal title="Export score" onClose={onClose}>
       <p className={dialogStyles.help}>
-        A printable score with the lyrics and the chords as notes, row by row. Choose what to
-        include:
+        A printable score with the lyrics, the melody and the chords as notes, row by row.
+        Choose what to include:
       </p>
       <fieldset className={exportStyles.group}>
         <legend>Staves (top to bottom)</legend>
@@ -66,6 +83,24 @@ export function ScoreExport({ song, onClose }: Props) {
         ))}
       </fieldset>
       <fieldset className={exportStyles.group}>
+        <legend>Treble staves show</legend>
+        {PART_OPTIONS.map((part) => (
+          <label key={part.id} className={exportStyles.option}>
+            <input
+              type="checkbox"
+              checked={parts.includes(part.id)}
+              onChange={() => togglePart(part.id)}
+            />
+            <span>
+              {part.name}
+              <span className={exportStyles.description}>
+                {part.description}, for each chosen staff above (not the bass)
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className={exportStyles.group}>
         <legend>Text</legend>
         <label className={exportStyles.option}>
           <input
@@ -79,7 +114,7 @@ export function ScoreExport({ song, onClose }: Props) {
           </span>
         </label>
       </fieldset>
-      {options.staves.length === 0 && (
+      {chooseStaves(options.staves, parts).length === 0 && (
         <p className={exportStyles.warning}>No staves chosen: only the lyrics are printed.</p>
       )}
       <div className={dialogStyles.actions}>

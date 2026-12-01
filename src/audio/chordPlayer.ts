@@ -5,12 +5,19 @@ interface Voice {
 }
 
 const NOTE_LEVEL = 0.12;
+
+/** Chords are soft and decaying; the melody is brighter and sustained, to stand out. */
+export type PlayerVoice = 'chord' | 'melody';
+const VOICES: Record<PlayerVoice, { type: OscillatorType; level: number; sustain: number }> = {
+  chord: { type: 'triangle', level: NOTE_LEVEL, sustain: 0.25 },
+  melody: { type: 'sawtooth', level: 0.09, sustain: 0.6 },
+};
 const ATTACK = 0.008;
 const RELEASE = 0.06;
 
 const frequency = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
-/** A simple Web Audio synth for pre-listening to chords. */
+/** A simple Web Audio synth for pre-listening to chords and the melody. */
 export class ChordPlayer {
   private ctx = new AudioContext();
   private out: AudioNode;
@@ -31,17 +38,18 @@ export class ChordPlayer {
   }
 
   /** Plays the notes at `time` (a performance.now() timestamp; now if past), decaying over `durationMs`. */
-  play(midi: number[], time: number, durationMs: number) {
+  play(midi: number[], time: number, durationMs: number, voice: PlayerVoice = 'chord') {
+    const { type, level, sustain } = VOICES[voice];
     const start = Math.max(this.ctx.currentTime, this.contextTime(time));
     const end = start + Math.max(0.1, durationMs / 1000);
     for (const note of midi) {
       const osc = this.ctx.createOscillator();
-      osc.type = 'triangle';
+      osc.type = type;
       osc.frequency.value = frequency(note);
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(NOTE_LEVEL, start + ATTACK);
-      gain.gain.exponentialRampToValueAtTime(NOTE_LEVEL * 0.25, end);
+      gain.gain.linearRampToValueAtTime(level, start + ATTACK);
+      gain.gain.exponentialRampToValueAtTime(level * sustain, end);
       gain.gain.linearRampToValueAtTime(0, end + RELEASE);
       osc.connect(gain).connect(this.out);
       const voice = { osc, gain, start };

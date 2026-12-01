@@ -1,4 +1,5 @@
-import type { ChordNames, Song } from '../types';
+import { computeMelodyTiming } from '../melodyTiming';
+import type { ChordNames, MelodyEdit, Song } from '../types';
 import { parseNoteName } from './chord';
 import { computeKeyChanges, DEFAULT_KEY, getKey, type Key, KEYS, signatureAccidentals } from './key';
 import { type Interval, NATURAL, type Spelling, transpose } from './notes';
@@ -113,7 +114,8 @@ export function setChordNames(song: Song, names: ChordNames): Song {
 
 /**
  * Transposes the whole song by `semitones`: every key (including the initial C when no
- * key is set) and every chord. Chords are spelled to fit the key they are in.
+ * key is set), every chord and the melody notes the user set. Chords and notes are spelled
+ * to fit the key they are in.
  */
 export function transposeSong(song: Song, semitones: number): Song {
   if (mod(semitones, 12) === 0) return song;
@@ -139,5 +141,19 @@ export function transposeSong(song: Song, semitones: number): Song {
     const { interval, key } = regionAt(Number(beat));
     chords[Number(beat)] = transposeChord(chord, interval, names, key.fifths);
   }
-  return { ...song, chords, keys };
+
+  if (!song.melody) return { ...song, chords, keys };
+  // Notes without a set pitch follow the chords by themselves.
+  const starts = new Map(computeMelodyTiming(song).map((n) => [n.syllableId, n.start]));
+  const melody: Record<string, MelodyEdit> = {};
+  for (const [id, edit] of Object.entries(song.melody)) {
+    if (!edit.pitch) {
+      melody[id] = edit;
+      continue;
+    }
+    const { interval, key } = regionAt(Math.floor(starts.get(id) ?? 0));
+    const spelling = simplify(transpose(edit.pitch, interval), key.fifths);
+    melody[id] = { ...edit, pitch: { ...spelling, midi: edit.pitch.midi + semitones } };
+  }
+  return { ...song, chords, keys, melody };
 }

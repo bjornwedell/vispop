@@ -26,7 +26,7 @@ export interface Staff {
  * Transposes a note with the interval chosen for the written key. Notes outside the key can
  * get double accidentals that way (C -> E𝄫 in D♭); then the plain interval is used (C -> D).
  */
-function transposeNote(note: Note, keyInterval: Interval, plainInterval: Interval): Note {
+export function transposeNote(note: Note, keyInterval: Interval, plainInterval: Interval): Note {
   const inKey = transpose(note, keyInterval);
   const plain = transpose(note, plainInterval);
   const spelling = Math.abs(inKey.accidental) > 1 && Math.abs(plain.accidental) < Math.abs(inKey.accidental) ? plain : inKey;

@@ -1,4 +1,5 @@
 import type { StaffNote } from '../model/music/noteTrack';
+import type { NoteValue } from '../model/music/staffEvents';
 
 /**
  * Staff geometry in staff units. Everything scales with the line gap; STAFF_BOTTOM is the
@@ -12,7 +13,7 @@ export const STAFF_SPACING = 10 * STAFF_GAP;
 export const STAFF_TOP = STAFF_BOTTOM - 4 * STAFF_GAP;
 const STEP = STAFF_GAP / 2;
 export const E4 = 30;
-const B4 = 34;
+export const B4 = 34;
 export const RX = 0.6 * STAFF_GAP;
 export const RY = 0.43 * STAFF_GAP;
 const STEM = 3.5 * STAFF_GAP;
@@ -26,6 +27,10 @@ export const ACCIDENTAL_DY = 0.3 * ACCIDENTAL_SIZE;
 /** Notes are drawn slightly right of the beat so they start where the syllable starts. */
 export const OFFSET = RX + 1;
 const FLAG_WIDTH = 0.9 * STAFF_GAP;
+export const DOT_R = 0.17 * STAFF_GAP;
+const DOT_GAP = 0.45 * STAFF_GAP;
+/** Half the width of a rest. */
+export const REST_HALF = RX;
 
 export const staffY = (step: number) => STAFF_BOTTOM - (step - E4) * STEP;
 
@@ -66,7 +71,9 @@ export interface ChordShape {
   low: number;
   high: number;
   hollow: boolean;
+  stem: boolean;
   flags: number;
+  dots: number;
   /** Note heads; seconds move every other head to the other side of the stem. */
   heads: { note: StaffNote; dx: number }[];
   /** Accidentals stacked in columns to the left, so they don't collide. */
@@ -75,7 +82,7 @@ export interface ChordShape {
   leftmost: number;
 }
 
-export function chordShape(notes: StaffNote[], beatUnit: number): ChordShape {
+export function chordShape(notes: StaffNote[], value: NoteValue): ChordShape {
   const steps = notes.map((n) => n.step);
   const low = Math.min(...steps);
   const high = Math.max(...steps);
@@ -105,8 +112,10 @@ export function chordShape(notes: StaffNote[], beatUnit: number): ChordShape {
     stemUp,
     low,
     high,
-    hollow: beatUnit <= 2,
-    flags: beatUnit >= 16 ? 2 : beatUnit === 8 ? 1 : 0,
+    hollow: value.base <= 2,
+    stem: value.base >= 2,
+    flags: value.base >= 8 ? Math.round(Math.log2(value.base)) - 2 : 0,
+    dots: value.dots,
     heads,
     accidentals,
     leftmost: Math.min(0, ...heads.map((h) => h.dx)),
@@ -121,28 +130,37 @@ export function chordGeometry(shape: ChordShape, x: number) {
     cx,
     stemX,
     stemFrom: shape.stemUp ? staffY(shape.low) : staffY(shape.high),
-    stemTo: shape.stemUp ? staffY(shape.high) - STEM : staffY(shape.low) + STEM,
+    stemTo:
+      (shape.stemUp ? staffY(shape.high) - STEM : staffY(shape.low) + STEM) +
+      // Room for more than two flags.
+      Math.max(0, shape.flags - 2) * 0.7 * STAFF_GAP * (shape.stemUp ? -1 : 1),
+    /** x of the augmentation dots. */
+    dotX: cx + Math.max(...shape.heads.map((h) => h.dx)) + RX + DOT_GAP,
     /** x of the right edge of the accidentals in `column` (they are drawn right-aligned). */
     accidentalX: (column: number) =>
       cx + shape.leftmost - RX - 0.3 * STAFF_GAP - column * ACCIDENTAL_WIDTH,
   };
 }
 
+/** y of the augmentation dot of a note: in the space, moved up from a line. */
+export const dotY = (step: number) => staffY((step - E4) % 2 === 0 ? step + 1 : step);
+
 /**
  * How far a chord drawn at beat position 0 reaches to the left (accidentals, ledger lines)
- * and to the right (heads, flags), in staff units.
+ * and to the right (heads, flags, dots), in staff units. An empty chord is a rest.
  */
-export function chordExtent(notes: StaffNote[], beatUnit: number): { left: number; right: number } {
-  if (notes.length === 0) return { left: 0, right: 0 };
-  const shape = chordShape(notes, beatUnit);
+export function chordExtent(notes: StaffNote[], value: NoteValue): { left: number; right: number } {
+  if (notes.length === 0) return { left: 0, right: OFFSET + REST_HALF };
+  const shape = chordShape(notes, value);
   const geometry = chordGeometry(shape, 0);
   const columns = Math.max(-1, ...shape.accidentals.map((a) => a.column)) + 1;
   const accidentalsLeft = columns > 0 ? geometry.accidentalX(columns - 1) - ACCIDENTAL_WIDTH : 0;
   const headsLeft = geometry.cx + shape.leftmost - RX - LEDGER_EXTRA;
   const headsRight = geometry.cx + Math.max(...shape.heads.map((h) => h.dx)) + RX + LEDGER_EXTRA;
   const flagRight = shape.flags > 0 && shape.stemUp ? geometry.stemX + FLAG_WIDTH : 0;
+  const dotRight = shape.dots > 0 ? geometry.dotX + DOT_R : 0;
   return {
     left: Math.max(0, -Math.min(accidentalsLeft, headsLeft)),
-    right: Math.max(headsRight, flagRight),
+    right: Math.max(headsRight, flagRight, dotRight),
   };
 }

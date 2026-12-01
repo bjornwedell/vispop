@@ -2,7 +2,7 @@ import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } 
 import { ChordPlayer } from '../audio/chordPlayer';
 import { addTap, bpmFromTaps, clampBpm, DEFAULT_BPM } from '../model/tempo';
 import { computeKeyChanges, keyName } from '../model/music/key';
-import { computeStaff } from '../model/music/noteTrack';
+import { computeMelodySounds, type MelodySound } from '../model/music/melody';
 import { computePlaybackTrack } from '../model/music/playback';
 import { computeTimeline } from '../model/timeline';
 import type { Song } from '../model/types';
@@ -15,7 +15,16 @@ import {
   StaffNotes,
 } from './NotesStaff';
 import styles from './PlayView.module.css';
-import { loadStaves, STAVE_OPTIONS, saveStaves } from './staveOptions';
+import {
+  chooseStaves,
+  loadParts,
+  loadStaves,
+  PART_OPTIONS,
+  type PartId,
+  STAVE_OPTIONS,
+  saveParts,
+  saveStaves,
+} from './staveOptions';
 import { TransposeControl } from './TransposeControl';
 
 const ZOOM_KEY = 'vispop.playZoom';
@@ -53,27 +62,38 @@ const isTextInput = (target: EventTarget | null) =>
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 export function PlayView({ song, onTempoChange, onTranspose }: Props) {
-  const { stanzas, chords, bars: minBars, timeSignature, chordNames, keys } = song;
+  const { stanzas, chords, bars: minBars, timeSignature, chordNames, keys, melody } = song;
   // Tempo or title changes must not rebuild the timeline.
-  const timeline = useMemo(() => computeTimeline(song), [stanzas, chords, minBars, timeSignature]);
+  const timeline = useMemo(
+    () => computeTimeline(song),
+    [stanzas, chords, minBars, timeSignature, melody],
+  );
   const keyChanges = useMemo(() => computeKeyChanges(song), [keys]);
   const [keyIndex, setKeyIndex] = useState(0);
   const [staveIds, setStaveIds] = useState(loadStaves);
+  const [parts, setParts] = useState(loadParts);
   const staves = useMemo(
     () =>
-      STAVE_OPTIONS.filter((option) => staveIds.includes(option.id)).map((option) => ({
-        option,
-        staff: computeStaff(song, option.interval, option.part),
-      })),
-    [stanzas, chords, minBars, timeSignature, chordNames, keys, staveIds],
+      chooseStaves(staveIds, parts).map((option) => ({ option, staff: option.compute(song) })),
+    [stanzas, chords, minBars, timeSignature, chordNames, keys, melody, staveIds, parts],
   );
   const sounds = useMemo(
     () => new Map(computePlaybackTrack(song).map(({ beat, midi }) => [beat, midi])),
     [stanzas, chords, minBars, timeSignature, chordNames, keys],
   );
+  // Melody notes by the beat they start in; heard when the melody part is on.
+  const melodySounds = useMemo(() => {
+    const byBeat = new Map<number, MelodySound[]>();
+    if (!parts.includes('melody')) return byBeat;
+    for (const sound of computeMelodySounds(song)) {
+      const beat = Math.floor(sound.start + 1e-6);
+      byBeat.set(beat, [...(byBeat.get(beat) ?? []), sound]);
+    }
+    return byBeat;
+  }, [stanzas, chords, minBars, timeSignature, chordNames, keys, melody, parts]);
   const staffContents: StaffContent[] = staves.map(({ option, staff }) => ({
     clef: option.clef,
-    track: staff.track,
+    events: staff.events,
     keyChanges: staff.keyChanges.slice(1).map((change, i) => ({
       beat: change.beat,
       fifths: change.key.fifths,
@@ -98,7 +118,7 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
   const [playing, setPlaying] = useState(false);
   const [pxPerBeat, setPxPerBeat] = useState(() => Number(localStorage.getItem(ZOOM_KEY)) || 160);
   const [tapCount, setTapCount] = useState(0);
-  const notesVisible = staves.length > 0 && staves[0].staff.track.length > 0;
+  const notesVisible = staves.some(({ staff }) => staff.events.some((e) => e.notes.length > 0));
 
   const clock = useRef<Clock>({ playing: false, anchorBeat: startBeat, anchorTime: 0, bpm });
   const taps = useRef<number[]>([]);
@@ -227,6 +247,9 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
           soundedBeat.current = next;
           const midi = sounds.get(next);
           if (midi) player.current.play(midi, timeOf(next), msPerBeat * 0.9);
+          for (const note of melodySounds.get(next) ?? []) {
+            player.current.play([note.midi], timeOf(note.start), note.length * msPerBeat * 0.95, 'melody');
+          }
         }
       }
       if (trackRef.current) {
@@ -261,7 +284,7 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [timeline, beatsPerBar, keyChanges, sounds]);
+  }, [timeline, beatsPerBar, keyChanges, sounds, melodySounds]);
 
   const toggleSound = () => {
     if (soundOn) {
@@ -284,6 +307,12 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
     const next = staveIds.includes(id) ? staveIds.filter((s) => s !== id) : [...staveIds, id];
     setStaveIds(next);
     saveStaves(next);
+  };
+
+  const togglePart = (id: PartId) => {
+    const next = parts.includes(id) ? parts.filter((p) => p !== id) : [...parts, id];
+    setParts(next);
+    saveParts(next);
   };
 
   const toggleFullscreen = () => {
@@ -352,12 +381,30 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
             );
           })}
         </div>
+        <div className={styles.staves} role="group" aria-label="Staff parts">
+          <span title="What the treble staves show: the melody and/or the chords">Show</span>
+          {PART_OPTIONS.map((p) => {
+            const on = parts.includes(p.id);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={`${styles.staveToggle} ${on ? styles.staveOn : ''}`}
+                aria-pressed={on}
+                title={p.description}
+                onClick={() => togglePart(p.id)}
+              >
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
         <div className={styles.buttons}>
           <button
             type="button"
             className={`${styles.staveToggle} ${soundOn ? styles.staveOn : ''}`}
             aria-pressed={soundOn}
-            title="Pre-listen: play the chords on every beat, with the bass note doubled an octave below"
+            title="Pre-listen: play the chords on every beat, with the bass note doubled an octave below, and the melody when it is shown"
             onClick={toggleSound}
           >
             Sound
@@ -390,11 +437,7 @@ export function PlayView({ song, onTempoChange, onTranspose }: Props) {
         {notesVisible && <StaffHeader staves={staffHeadings} />}
         <div ref={trackRef} className={styles.track}>
           {notesVisible && (
-            <StaffNotes
-              staves={staffContents}
-              pxPerBeat={pxPerBeat}
-              beatUnit={timeSignature.beatUnit}
-            />
+            <StaffNotes staves={staffContents} pxPerBeat={pxPerBeat} />
           )}
           {Array.from({ length: timeline.totalBeats - startBeat }, (_, i) => {
             const beat = startBeat + i;

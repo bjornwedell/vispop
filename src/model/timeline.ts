@@ -1,12 +1,13 @@
 import { type BeatPosition, beatPosition, totalBars, totalBeats } from './grid';
-import { type SyllableInContext, syllablesInContext } from './song';
+import { computeMelodyTiming, findGaps } from './melodyTiming';
+import { syllablesInContext } from './song';
 import type { Song } from './types';
 
 export interface TimelineSyllable {
   id: string;
   /** Syllable text with a trailing hyphen when the word continues. */
   displayText: string;
-  /** Position in beats. On-beat syllables get whole beats; off-beat ones lie in between. */
+  /** Where the syllable's melody note starts, in beats (see melodyTiming.ts). */
   beat: number;
   onBeat: boolean;
   lineStart: boolean;
@@ -24,75 +25,13 @@ export interface Timeline {
   totalBars: number;
 }
 
-/** Syllables between two consecutive on-beat syllables (indices into the syllable list). */
-interface Gap {
-  previous?: number;
-  next?: number;
-  /** Off-beat syllables finishing the previous on-beat syllable's word. */
-  trailing: number[];
-  /** Other off-beat syllables, sung as a pickup into the next beat. */
-  pickups: number[];
-}
-
-function findGaps(items: SyllableInContext[]): Gap[] {
-  const gaps: Gap[] = [];
-  let gap: Gap = { trailing: [], pickups: [] };
-  items.forEach((item, index) => {
-    if (item.syllable.beat !== undefined) {
-      gaps.push({ ...gap, next: index });
-      gap = { previous: index, trailing: [], pickups: [] };
-      return;
-    }
-    const continuesWord =
-      gap.previous !== undefined &&
-      gap.pickups.length === 0 &&
-      items[index - 1].wordId === item.wordId;
-    (continuesWord ? gap.trailing : gap.pickups).push(index);
-  });
-  gaps.push(gap);
-  return gaps;
-}
-
-const spread = (from: number, count: number) =>
-  Array.from({ length: count }, (_, i) => from + (i + 1) / (count + 1));
-
-function syllablePositions(items: SyllableInContext[], gaps: Gap[]): number[] {
-  const positions: number[] = items.map((item) => item.syllable.beat ?? 0);
-  const assign = (indices: number[], values: number[]) =>
-    indices.forEach((index, i) => {
-      positions[index] = values[i];
-    });
-
-  for (const gap of gaps) {
-    const a = gap.previous !== undefined ? positions[gap.previous] : undefined;
-    const b = gap.next !== undefined ? positions[gap.next] : undefined;
-    if (a !== undefined && b !== undefined && b - a <= 1) {
-      const all = [...gap.trailing, ...gap.pickups];
-      assign(all, spread(a, all.length));
-      continue;
-    }
-    if (a !== undefined) assign(gap.trailing, spread(a, gap.trailing.length));
-    if (b !== undefined) {
-      assign(gap.pickups, spread(b - 1, gap.pickups.length));
-    } else {
-      // Syllables after the last beat (not synced yet, or no beats at all): half a beat apart.
-      const start = a !== undefined ? a + 1 : 0;
-      assign(
-        gap.pickups,
-        gap.pickups.map((_, i) => start + i / 2),
-      );
-    }
-  }
-  return positions;
-}
-
 export function computeTimeline(song: Song): Timeline {
   const items = [...syllablesInContext(song)];
-  const positions = syllablePositions(items, findGaps(items));
+  const timing = computeMelodyTiming(song, items);
   const syllables = items.map((item, i) => ({
     id: item.syllable.id,
     displayText: item.displayText,
-    beat: positions[i],
+    beat: timing[i].start,
     onBeat: item.syllable.beat !== undefined,
     lineStart: item.lineStart,
   }));

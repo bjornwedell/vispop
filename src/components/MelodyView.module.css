@@ -1,0 +1,103 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.2rem;
+  margin-bottom: 0.75rem;
+}
+
+.info {
+  min-width: 18rem;
+  color: var(--text-muted);
+}
+
+.info b {
+  color: var(--text);
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.group > span {
+  margin-right: 0.2rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.toggle {
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.toggleOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.right {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.sheetWrap {
+  border-radius: 10px;
+  outline: none;
+}
+
+/* A white score sheet, like the printed score (staff geometry: staffGeometry.ts). */
+.sheet {
+  --text: #000;
+  --text-muted: #000;
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  background: #fff;
+  color: #000;
+  font-family: Helvetica, Arial, sans-serif;
+  user-select: none;
+}
+
+.sheetWrap:focus-visible .sheet {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.selected {
+  color: #1a6fd8;
+  fill: #1a6fd8;
+}
+
+.hit {
+  fill: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.hit:hover {
+  fill: rgba(26, 111, 216, 0.15);
+}
+
+.dragging .hit {
+  cursor: grabbing;
+}
+
+.lyrics text {
+  cursor: pointer;
+}
+
+.barNumber {
+  fill: #888;
+  font-size: 8px;
+}
+
+.empty {
+  color: var(--text-muted);
+}

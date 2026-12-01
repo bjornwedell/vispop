@@ -7,19 +7,21 @@ import { LANGUAGES } from '../model/syllabify';
 import type { ChordNames, Song } from '../model/types';
 import { BeatsView } from './BeatsView';
 import { ChordsView } from './ChordsView';
+import { MelodyView } from './MelodyView';
 import { PlayView } from './PlayView';
 import { ScoreExport } from './score/ScoreExport';
 import styles from './SongEditor.module.css';
 import { SyllablesView } from './SyllablesView';
 import { TimeSignatureInput } from './TimeSignatureInput';
 
-type Tab = 'lyrics' | 'syllables' | 'beats' | 'chords' | 'play';
+type Tab = 'lyrics' | 'syllables' | 'beats' | 'chords' | 'melody' | 'play';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'lyrics', label: '1. Lyrics' },
   { id: 'syllables', label: '2. Syllables' },
   { id: 'beats', label: '3. Beats' },
   { id: 'chords', label: '4. Chords' },
+  { id: 'melody', label: '5. Melody' },
   { id: 'play', label: '▶ Play' },
 ];
 
@@ -237,6 +239,21 @@ export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
             and lyrics.
           </p>
           <ChordsView song={song} onChange={onChange} />
+        </section>
+      )}
+
+      {tab === 'melody' && (
+        <section>
+          <p className={styles.help}>
+            Every syllable has a note: by default the highest note of its chord, sung on its
+            beat (or sharing it with the syllables after it). Click a note or a syllable to
+            select it. Drag it sideways or use <b>←</b>/<b>→</b> to move it a sixteenth – the
+            note before it follows, the next note stays. <b>Shift+←/→</b> makes it shorter or
+            longer. Drag it up/down or use <b>↑</b>/<b>↓</b> to move it a step in the key,{' '}
+            <b>Shift+↑/↓</b> a semitone. <b>Tab</b> selects the next note, <b>Delete</b> resets
+            it. The lyrics in Play follow the melody.
+          </p>
+          <MelodyView song={song} onChange={onChange} />
         </section>
       )}
 

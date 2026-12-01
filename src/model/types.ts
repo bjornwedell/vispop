@@ -44,6 +44,27 @@ export interface Stanza {
   lines: Line[];
 }
 
+/** A spelled pitch, see music/notes.ts (letter 0 = C … 6 = B, accidental -1 = flat). */
+export interface Pitch {
+  letter: number;
+  accidental: number;
+  midi: number;
+}
+
+/**
+ * The user's changes to a syllable's melody note. Unset fields use the default: the note
+ * starts where the syllable is sung, lasts for its share of the beat, and gets the highest
+ * note of the chord.
+ */
+export interface MelodyEdit {
+  /** Concert pitch. */
+  pitch?: Pitch;
+  /** Start relative to the default start, in beats (follows the syllable when beats change). */
+  shift?: number;
+  /** Length in beats. */
+  length?: number;
+}
+
 export interface Song {
   id: string;
   title: string;
@@ -62,6 +83,8 @@ export interface Song {
   chordNames?: ChordNames;
   /** Last used playback tempo in beats per minute. */
   tempo?: number;
+  /** Melody edits by syllable id; every syllable has one note. */
+  melody?: Record<string, MelodyEdit>;
   /** The lyrics as pasted/typed by the user. */
   rawLyrics: string;
   /** The rawLyrics value that `stanzas` was generated from. */

@@ -1,7 +1,8 @@
 import { beatsPerBar, totalBars } from '../../model/grid';
-import type { Staff, StaffNote } from '../../model/music/noteTrack';
+import type { EventStaff, StaffEvent } from '../../model/music/staffEvents';
 import { computeTimeline } from '../../model/timeline';
 import type { Song } from '../../model/types';
+import type { PlacedEvent } from '../NotesStaff';
 import {
   type Clef,
   chordExtent,
@@ -61,7 +62,7 @@ export type MeasureText = (text: string, kind: TextKind) => number;
 export interface ScoreStaffInput {
   label: string;
   clef: Clef;
-  staff: Staff;
+  staff: EventStaff;
 }
 
 export interface ScoreInput {
@@ -69,18 +70,22 @@ export interface ScoreInput {
   staves: ScoreStaffInput[];
   chords: boolean;
   measure: MeasureText;
+  /**
+   * Width and margin of the page (default A4). With `continuous` all rows go on one page
+   * of any height, starting at the margin (no title).
+   */
+  page?: { width: number; margin: number; continuous?: boolean };
 }
 
 export interface PlacedText {
   x: number;
   text: string;
+  /** Syllable id (lyrics only). */
+  id?: string;
 }
 
-export interface PlacedNotes {
-  x: number;
-  /** At their drawing positions for the staff's clef. */
-  notes: StaffNote[];
-}
+/** Notes (at their drawing positions for the staff's clef) or a rest. */
+export type PlacedNotes = PlacedEvent;
 
 export interface PlacedKeyChange {
   x: number;
@@ -92,6 +97,8 @@ export interface PlacedKeyChange {
 interface RowContent {
   /** x of the bar line ending the last bar of the row. */
   endX: number;
+  /** x and width of each beat in the row. */
+  beats: { beat: number; x: number; width: number }[];
   /** x of the bar lines between the bars of the row. */
   barLines: number[];
   chords: PlacedText[];
@@ -165,28 +172,41 @@ export function timeSignatureWidth(song: Song): number {
  * and bars grow where chord symbols or lyrics need more room. Space left at the end of a
  * row is spread evenly over its beats.
  */
-export function layoutScore({ song, staves, chords: withChords, measure }: ScoreInput): ScoreLayout {
+export function layoutScore({
+  song,
+  staves,
+  chords: withChords,
+  measure,
+  page = { width: PAGE_WIDTH, margin: MARGIN },
+}: ScoreInput): ScoreLayout {
   const perBar = beatsPerBar(song);
-  const { beatUnit } = song.timeSignature;
+  const contentRight = page.width - page.margin;
   const timeline = computeTimeline(song);
-  const syllables = timeline.syllables.map((s) => ({ beat: s.beat, text: s.displayText }));
+  const syllables = timeline.syllables.map((s) => ({ beat: s.beat, text: s.displayText, id: s.id }));
   const chords = withChords ? timeline.chords.map((c) => ({ beat: c.beat, text: c.chord })) : [];
 
-  const notesByBeat = staves.map(
-    ({ staff, clef }) => new Map(staff.track.map((t) => [t.beat, clefNotes(t.notes, clef)])),
+  const eventsByStaff = staves.map(({ staff, clef }) =>
+    staff.events.map((event): StaffEvent => ({ ...event, notes: clefNotes(event.notes, clef) })),
   );
+  /** Events that need room where they are (whole-bar rests sit in the middle of the bar). */
+  const eventsAt = new Map<number, StaffEvent[]>();
+  for (const event of eventsByStaff.flat()) {
+    if (event.wholeBar) continue;
+    eventsAt.set(event.position, [...(eventsAt.get(event.position) ?? []), event]);
+  }
+  const positions = [...eventsAt.keys()].sort((a, b) => a - b);
   const extents = new Map<number, { left: number; right: number }>();
-  /** How far the notes of a beat reach left and right of it, on any staff. */
-  const extentAt = (beat: number) => {
-    let extent = extents.get(beat);
+  /** How far the notes at a position reach left and right of it, on any staff. */
+  const extentAt = (position: number) => {
+    let extent = extents.get(position);
     if (!extent) {
       extent = { left: 0, right: 0 };
-      for (const notes of notesByBeat) {
-        const e = chordExtent(notes.get(beat) ?? [], beatUnit);
+      for (const event of eventsAt.get(position) ?? []) {
+        const e = chordExtent(event.notes, event.value);
         extent.left = Math.max(extent.left, e.left * SCALE);
         extent.right = Math.max(extent.right, e.right * SCALE);
       }
-      extents.set(beat, extent);
+      extents.set(position, extent);
     }
     return extent;
   };
@@ -255,6 +275,13 @@ export function layoutScore({ song, staves, chords: withChords, measure }: Score
         separate(item.beat, inBar[i + 1]?.beat ?? end, measure(item.text, kind) + pad);
       });
     };
+    // Notes between beats (the melody) need room too.
+    const inBar = positions.filter((p) => p >= startBeat && p < end);
+    inBar.forEach((p, i) => {
+      const q = inBar[i + 1];
+      separate(p, q ?? end, extentAt(p).right + (q !== undefined ? extentAt(q).left : 0) + NOTE_PAD);
+    });
+    if (inBar.length > 0 && inBar[0] > startBeat) separate(startBeat, inBar[0], extentAt(inBar[0]).left);
     makeRoom(chords, 'chord', CHORD_PAD);
     makeRoom(syllables, 'lyric', LYRIC_PAD);
     return {
@@ -266,16 +293,16 @@ export function layoutScore({ song, staves, chords: withChords, measure }: Score
     };
   }
 
-  const lastSyllable = syllables[syllables.length - 1]?.beat ?? 0;
-  const barCount = Math.max(totalBars(song), Math.floor(lastSyllable / perBar) + 1);
+  const last = Math.max(syllables[syllables.length - 1]?.beat ?? 0, positions[positions.length - 1] ?? 0);
+  const barCount = Math.max(totalBars(song), Math.floor(last / perBar) + 1);
   const bars: BarMeasure[] = [];
   // Syllables sung before the first beat form a pickup.
-  if (syllables.some((s) => s.beat < 0)) bars.push(measureBar(-1, -1, 1));
+  if (syllables.some((s) => s.beat < 0) || (positions[0] ?? 0) < 0) bars.push(measureBar(-1, -1, 1));
   for (let bar = 0; bar < barCount; bar++) bars.push(measureBar(bar, bar * perBar, perBar));
 
   const labelWidth =
     staves.length > 0 ? Math.max(...staves.map((s) => measure(s.label, 'label'))) + LABEL_PAD : 0;
-  const systemX = MARGIN + labelWidth;
+  const systemX = page.margin + labelWidth;
   /** Clef, key signature and (first row) time signature at the start of a row. */
   const rowHeader = (first: BarMeasure, timeSignature: boolean) => {
     const signature = Math.max(0, ...fifthsAt(first.startBeat).map((f) => signatureWidth(f)));
@@ -288,6 +315,7 @@ export function layoutScore({ song, staves, chords: withChords, measure }: Score
   function placeRow(rowBars: BarMeasure[], start: number, extra: number, scale: number): RowContent {
     const row: RowContent = {
       endX: start,
+      beats: [],
       barLines: [],
       chords: [],
       syllables: [],
@@ -307,6 +335,9 @@ export function layoutScore({ song, staves, chords: withChords, measure }: Score
       const widths = bar.widths.map((w) => w * scale + extra);
       const beatX = [x + BAR_PAD + bar.noteLeft];
       for (const w of widths) beatX.push(beatX[beatX.length - 1] + w);
+      widths.forEach((width, i) => {
+        row.beats.push({ beat: bar.startBeat + i, x: beatX[i], width });
+      });
       const end = bar.startBeat + widths.length;
       const inBar = (beat: number) => beat >= bar.startBeat && beat < end;
       const xAt = (position: number) => {
@@ -323,12 +354,11 @@ export function layoutScore({ song, staves, chords: withChords, measure }: Score
       }
       for (const c of chords) if (inBar(c.beat)) row.chords.push({ x: xAt(c.beat), text: c.text });
       for (const s of syllables) {
-        if (inBar(s.beat)) row.syllables.push({ x: xAt(s.beat), text: s.text });
+        if (inBar(s.beat)) row.syllables.push({ x: xAt(s.beat), text: s.text, id: s.id });
       }
-      notesByBeat.forEach((byBeat, staff) => {
-        for (let beat = Math.max(0, bar.startBeat); beat < end; beat++) {
-          const notes = byBeat.get(beat);
-          if (notes) row.notes[staff].push({ x: xAt(beat), notes });
+      eventsByStaff.forEach((events, staff) => {
+        for (const event of events) {
+          if (inBar(event.position)) row.notes[staff].push({ x: xAt(event.position), event });
         }
       });
       x = beatX[beatX.length - 1];
@@ -341,7 +371,7 @@ export function layoutScore({ song, staves, chords: withChords, measure }: Score
   for (let index = 0; index < bars.length; ) {
     const first = index === 0;
     const header = rowHeader(bars[index], first);
-    const room = CONTENT_RIGHT - header.end;
+    const room = contentRight - header.end;
     const rowBars = [bars[index]];
     let used = barWidth(bars[index], true);
     const take = () => {
@@ -379,11 +409,20 @@ export function layoutScore({ song, staves, chords: withChords, measure }: Score
     });
   }
 
-  return { pages: paginate(lines, withChords, staves.length), labelX: systemX - LABEL_PAD };
+  const top = page.continuous ? page.margin : undefined;
+  return { pages: paginate(lines, withChords, staves.length, top), labelX: systemX - LABEL_PAD };
 }
 
-/** Stacks the rows and puts as many as fit on each page. */
-function paginate(lines: RowLine[], withChords: boolean, staffCount: number): ScorePage[] {
+/**
+ * Stacks the rows and puts as many as fit on each page; with `continuousTop` all rows go on
+ * one page, starting there.
+ */
+function paginate(
+  lines: RowLine[],
+  withChords: boolean,
+  staffCount: number,
+  continuousTop?: number,
+): ScorePage[] {
   // Vertical positions within a row.
   const chordsY = withChords ? FONT_SIZE.chord : undefined;
   const lyricsY = (chordsY !== undefined ? chordsY + 0.4 * FONT_SIZE.chord : 0) + FONT_SIZE.lyric;
@@ -398,9 +437,9 @@ function paginate(lines: RowLine[], withChords: boolean, staffCount: number): Sc
 
   const pages: ScorePage[] = [];
   let page: ScorePage = { number: 1, rows: [] };
-  let y = FIRST_PAGE_TOP;
+  let y = continuousTop ?? FIRST_PAGE_TOP;
   for (const line of lines) {
-    if (page.rows.length > 0 && y + height > PAGE_BOTTOM) {
+    if (continuousTop === undefined && page.rows.length > 0 && y + height > PAGE_BOTTOM) {
       pages.push(page);
       page = { number: page.number + 1, rows: [] };
       y = PAGE_TOP;
