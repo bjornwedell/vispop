@@ -251,7 +251,8 @@ export function SongEditor({ song, onChange, onDelete, onDuplicate }: Props) {
             note before it follows, the next note stays. <b>Shift+←/→</b> makes it shorter or
             longer. Drag it up/down or use <b>↑</b>/<b>↓</b> to move it a step in the key,{' '}
             <b>Shift+↑/↓</b> a semitone. <b>Tab</b> selects the next note, <b>Delete</b> resets
-            it. The lyrics in Play follow the melody.
+            it. <b>Play</b> (<b>Space</b>) plays from the selected note at the song tempo,{' '}
+            <b>Stop</b> (<b>Space</b>) stops. The lyrics in Play follow the melody.
           </p>
           <MelodyView song={song} onChange={onChange} />
         </section>

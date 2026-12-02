@@ -19,7 +19,9 @@ import {
   setPitchStep,
   stepPitch,
 } from '../model/music/melody';
+import { computePlaybackTrack } from '../model/music/playback';
 import { type NoteValue, splitDuration } from '../model/music/staffEvents';
+import { DEFAULT_BPM } from '../model/tempo';
 import { computeTimeline } from '../model/timeline';
 import type { ChordNames, Song } from '../model/types';
 import styles from './MelodyView.module.css';
@@ -34,6 +36,9 @@ const MARGIN = 14;
 const DRAG_THRESHOLD = 5;
 const HIT_WIDTH = 14;
 const HIT_HEIGHT = 12;
+/** Delay before playback starts, so the first notes can be scheduled on time. */
+const PLAY_LEAD_MS = 100;
+const EPS = 1e-6;
 
 const VALUE_NAMES: Record<number, string> = {
   1: 'whole',
@@ -106,6 +111,9 @@ export function MelodyView({ song, onChange }: Props) {
   const player = useRef<ChordPlayer | null>(null);
   /** Set when the next pitch change of the selected note should be heard. */
   const audition = useRef(false);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [withChords, setWithChords] = useState(true);
+  const playFrame = useRef(0);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -114,7 +122,13 @@ export function MelodyView({ song, onChange }: Props) {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => () => player.current?.close(), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(playFrame.current);
+      player.current?.close();
+    },
+    [],
+  );
 
   const melody = useMemo(() => computeMelody(song), [song]);
   const texts = useMemo(
@@ -159,12 +173,68 @@ export function MelodyView({ song, onChange }: Props) {
   const selectedIndex = melody.findIndex((n) => n.syllableId === selected);
   const current = selectedIndex >= 0 ? melody[selectedIndex] : undefined;
 
-  const hearNote = (midi: number) => {
-    if (!hear) return;
+  const getPlayer = () => {
     player.current ??= new ChordPlayer();
     player.current.resume();
-    player.current.stop();
-    player.current.play([midi], performance.now(), 450, 'melody');
+    return player.current;
+  };
+
+  const stopPlaying = () => {
+    cancelAnimationFrame(playFrame.current);
+    player.current?.stop();
+    setPlayingId(null);
+  };
+
+  /** Plays the melody (and chords) at the song tempo, from the selected note or the start. */
+  const play = () => {
+    const first = Math.max(0, selectedIndex);
+    const from = melody[first].start;
+    const audio = getPlayer();
+    audio.stop();
+    cancelAnimationFrame(playFrame.current);
+    const msPerBeat = 60000 / (song.tempo ?? DEFAULT_BPM);
+    const startTime = performance.now() + PLAY_LEAD_MS;
+    const timeOf = (beat: number) => startTime + (beat - from) * msPerBeat;
+    const notes = melody.slice(first);
+    let end = from;
+    for (const { start, length, note } of notes) {
+      audio.play([note.midi], timeOf(start), length * msPerBeat * 0.95, 'melody');
+      end = Math.max(end, start + length);
+    }
+    if (withChords) {
+      for (const { beat, midi } of computePlaybackTrack(song)) {
+        if (beat + 1 <= from + EPS || beat >= end) continue;
+        const at = Math.max(beat, from);
+        audio.play(midi, timeOf(at), (beat + 1 - at) * msPerBeat * 0.9);
+      }
+    }
+    setPlayingId(notes[0].syllableId);
+    let shown = 0;
+    const tick = () => {
+      const now = performance.now();
+      if (now > timeOf(end)) {
+        setPlayingId(null);
+        return;
+      }
+      const beat = from + (now - startTime) / msPerBeat;
+      let index = shown;
+      while (index + 1 < notes.length && notes[index + 1].start <= beat + EPS) index++;
+      if (index !== shown) {
+        shown = index;
+        setPlayingId(notes[index].syllableId);
+      }
+      playFrame.current = requestAnimationFrame(tick);
+    };
+    playFrame.current = requestAnimationFrame(tick);
+  };
+  const playing = playingId !== null;
+
+  const hearNote = (midi: number) => {
+    if (playing) stopPlaying();
+    if (!hear) return;
+    const audio = getPlayer();
+    audio.stop();
+    audio.play([midi], performance.now(), 450, 'melody');
   };
 
   // Play the selected note when its pitch was changed by the user.
@@ -181,12 +251,13 @@ export function MelodyView({ song, onChange }: Props) {
     if (note) hearNote(note.note.midi);
   };
 
+  const highlighted = playingId ?? selected;
   useEffect(() => {
-    if (!selected) return;
+    if (!highlighted) return;
     svgRef.current
-      ?.querySelector(`[data-note="${CSS.escape(selected)}"]`)
+      ?.querySelector(`[data-note="${CSS.escape(highlighted)}"]`)
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [selected]);
+  }, [highlighted]);
 
   const changePitch = (direction: number, chromatic: boolean) => {
     if (!selected) return;
@@ -198,7 +269,10 @@ export function MelodyView({ song, onChange }: Props) {
     selected && onChange((s) => resizeNote(s, selected, direction));
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Tab' && melody.length > 0 && (selected || !e.shiftKey)) {
+    if (e.key === ' ') {
+      if (playing) stopPlaying();
+      else play();
+    } else if (e.key === 'Tab' && melody.length > 0 && (selected || !e.shiftKey)) {
       const next = selectedIndex + (e.shiftKey ? -1 : 1);
       if (next < 0 || next >= melody.length) return;
       select(melody[next].syllableId);
@@ -303,6 +377,28 @@ export function MelodyView({ song, onChange }: Props) {
     <div>
       <div className={styles.toolbar}>
         <span className={styles.info}>{current ? describe(current) : 'Click a note to select it.'}</span>
+        <div className={styles.group}>
+          <button
+            type="button"
+            className="button"
+            title={`Play from the ${current ? 'selected' : 'first'} note at ${song.tempo ?? DEFAULT_BPM} BPM (Space)`}
+            onClick={play}
+          >
+            ▶ Play
+          </button>
+          <button type="button" className="button" disabled={!playing} title="Stop (Space)" onClick={stopPlaying}>
+            ■ Stop
+          </button>
+          <button
+            type="button"
+            className={`${styles.toggle} ${withChords ? styles.toggleOn : ''}`}
+            aria-pressed={withChords}
+            title="Play the chords along with the melody"
+            onClick={() => setWithChords(!withChords)}
+          >
+            Chords
+          </button>
+        </div>
         <div className={styles.group}>
           <span>Time</span>
           <button type="button" className="button" disabled={!current} title="Earlier (←)" onClick={() => move(-1)}>
@@ -437,7 +533,7 @@ export function MelodyView({ song, onChange }: Props) {
                   song={song}
                   labelX={layout.labelX}
                   staves={[{ label: '', clef: 'treble' }]}
-                  highlight={selected ?? undefined}
+                  highlight={highlighted ?? undefined}
                   highlightClass={styles.selected}
                   onSyllablePointerDown={(id, e) => {
                     e.stopPropagation();
